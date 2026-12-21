@@ -16,9 +16,8 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { CompressedImageBundle } from './imageUtils';
-import { db, handleFirestoreError, OperationType, storage } from './firebase';
+import { db, handleFirestoreError, OperationType } from './firebase';
 import {
   AdminEntry,
   CommentRecord,
@@ -28,11 +27,35 @@ import {
   UserProfile,
   VehicleCategory,
 } from '../types';
-import { clampText, FIELD_LIMITS, makeSafeId, sanitizeTags } from './validation';
+import { clampText, FIELD_LIMITS, isStoredDataUrl, makeSafeId, sanitizeTags } from './validation';
 
 const PHOTOS_COL = 'photos';
+const PHOTO_BLOBS_COL = 'photoBlobs';
 const USERS_COL = 'users';
 const ADMINS_COL = 'admins';
+
+const fullImageCache = new Map<string, string>();
+
+export async function fetchFullPhotoUrl(photo: PhotoRecord): Promise<string> {
+  const cached = fullImageCache.get(photo.id);
+  if (cached) return cached;
+  if (!isStoredDataUrl(photo.imageUrl)) {
+    return photo.imageUrl;
+  }
+  try {
+    const snap = await getDoc(doc(db, PHOTO_BLOBS_COL, photo.id));
+    if (snap.exists()) {
+      const data = snap.data() as { fullDataUrl?: unknown };
+      if (typeof data.fullDataUrl === 'string' && data.fullDataUrl.length > 0) {
+        fullImageCache.set(photo.id, data.fullDataUrl);
+        return data.fullDataUrl;
+      }
+    }
+  } catch {
+    // gracefully fall back to embedded thumbnail
+  }
+  return photo.imageUrl;
+}
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'milosz.gaik0@gmail.com';
 
@@ -252,30 +275,32 @@ export async function uploadScreenshotAndCreateDoc(
   authorName: string,
   input: UploadPhotoInput
 ): Promise<PhotoRecord> {
+  // Make sure Firebase Auth email verification state and ID token are fresh
+  if (!user.emailVerified) {
+    await user.reload().catch(() => {});
+    if (!user.emailVerified) {
+      throw new Error('EMAIL_NOT_VERIFIED: Potwierdź swój adres e-mail przed dodaniem screena.');
+    }
+  }
+  await user.getIdToken(true).catch(() => {});
+  await ensureUserProfile(user);
+
   const photoId = makeSafeId('shot');
-  let imageUrl = input.externalImageUrl.trim();
+  let imageUrl = clampText(input.externalImageUrl.trim(), FIELD_LIMITS.imageUrl);
   let thumbUrl = imageUrl;
   let width = 1280;
   let height = 720;
   let fileSizeKb = 0;
+  let fullDataUrlToStore: string | null = null;
 
   if (input.bundle) {
-    const ext = input.bundle.mimeType.includes('webp') ? 'webp' : 'jpg';
-    const fullRef = ref(storage, `screenshots/${user.uid}/${photoId}_full.${ext}`);
-    const thumbRef = ref(storage, `screenshots/${user.uid}/${photoId}_thumb.${ext}`);
-    await Promise.all([
-      uploadBytes(fullRef, input.bundle.fullBlob, {
-        contentType: input.bundle.mimeType,
-        cacheControl: 'public,max-age=31536000,immutable',
-      }),
-      uploadBytes(thumbRef, input.bundle.thumbBlob, {
-        contentType: input.bundle.mimeType,
-        cacheControl: 'public,max-age=31536000,immutable',
-      }),
-    ]);
-    const [fullUrl, smallUrl] = await Promise.all([getDownloadURL(fullRef), getDownloadURL(thumbRef)]);
-    imageUrl = fullUrl;
-    thumbUrl = smallUrl;
+    if (input.bundle.thumbDataUrl.length > 89000 || input.bundle.fullDataUrl.length > 745000) {
+      throw new Error('IMAGE_TOO_LARGE: Obraz jest zbyt duży po kompresji. Użyj innego pliku lub zakładki Link HTTPS.');
+    }
+    // Lightweight thumbnail embedded in photos/{photoId} for instant gallery grid loads
+    imageUrl = input.bundle.thumbDataUrl;
+    thumbUrl = input.bundle.thumbDataUrl;
+    fullDataUrlToStore = input.bundle.fullDataUrl;
     width = input.bundle.width;
     height = input.bundle.height;
     fileSizeKb = input.bundle.fileSizeKb;
@@ -285,8 +310,8 @@ export async function uploadScreenshotAndCreateDoc(
     id: photoId,
     authorId: user.uid,
     authorName: clampText(authorName || user.displayName || 'Kierowca OMSI', FIELD_LIMITS.displayName),
-    imageUrl: clampText(imageUrl, FIELD_LIMITS.imageUrl),
-    thumbUrl: clampText(thumbUrl, FIELD_LIMITS.imageUrl),
+    imageUrl,
+    thumbUrl,
     width,
     height,
     fileSizeKb,
@@ -315,11 +340,22 @@ export async function uploadScreenshotAndCreateDoc(
   try {
     const batch = writeBatch(db);
     batch.set(doc(db, PHOTOS_COL, photoId), record);
+    if (fullDataUrlToStore) {
+      batch.set(doc(db, PHOTO_BLOBS_COL, photoId), {
+        id: photoId,
+        authorId: user.uid,
+        fullDataUrl: fullDataUrlToStore,
+        createdAt: serverTimestamp(),
+      });
+    }
     batch.update(doc(db, USERS_COL, user.uid), {
       photosCount: increment(1),
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
+    if (fullDataUrlToStore) {
+      fullImageCache.set(photoId, fullDataUrlToStore);
+    }
     return { ...record, createdAt: new Date(), updatedAt: new Date() };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -375,6 +411,9 @@ export async function deletePhotoRecord(photo: PhotoRecord): Promise<void> {
   try {
     const batch = writeBatch(db);
     batch.delete(doc(db, PHOTOS_COL, photo.id));
+    if (isStoredDataUrl(photo.imageUrl)) {
+      batch.delete(doc(db, PHOTO_BLOBS_COL, photo.id));
+    }
     if (photo.authorId) {
       batch.update(doc(db, USERS_COL, photo.authorId), {
         photosCount: increment(-1),
@@ -382,6 +421,7 @@ export async function deletePhotoRecord(photo: PhotoRecord): Promise<void> {
       });
     }
     await batch.commit();
+    fullImageCache.delete(photo.id);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -496,48 +536,90 @@ export function subscribePhotoComments(
   );
 }
 
+export interface CommentReplyTarget {
+  id: string;
+  authorId: string;
+  authorName: string;
+}
+
 export async function addPhotoComment(
   photo: PhotoRecord,
   user: User,
   authorName: string,
-  rawText: string
+  rawText: string,
+  replyTarget?: CommentReplyTarget | null
 ): Promise<void> {
   const text = clampText(rawText, FIELD_LIMITS.commentText);
   if (!text) return;
 
   const commentId = makeSafeId('cmt');
   const path = `${PHOTOS_COL}/${photo.id}/comments/${commentId}`;
+  const cleanAuthor = clampText(authorName || user.displayName || 'Użytkownik', FIELD_LIMITS.displayName);
+  const photoTitle = clampText(
+    `${photo.vehicleModel}${photo.fleetNumber ? ` #${photo.fleetNumber}` : ''}`,
+    FIELD_LIMITS.photoTitle
+  );
+  const snippet = `${text.slice(0, 120)}${text.length > 120 ? '…' : ''}`;
+
   try {
     const batch = writeBatch(db);
-    batch.set(doc(db, PHOTOS_COL, photo.id, 'comments', commentId), {
+    const commentPayload: Record<string, unknown> = {
       id: commentId,
       photoId: photo.id,
       authorId: user.uid,
-      authorName: clampText(authorName || user.displayName || 'Użytkownik', FIELD_LIMITS.displayName),
+      authorName: cleanAuthor,
       text,
       createdAt: serverTimestamp(),
-    });
+    };
+    if (replyTarget) {
+      commentPayload.replyToId = replyTarget.id;
+      commentPayload.replyToAuthorId = replyTarget.authorId;
+      commentPayload.replyToAuthorName = clampText(
+        replyTarget.authorName || 'Użytkownik',
+        FIELD_LIMITS.displayName
+      );
+    }
+
+    batch.set(doc(db, PHOTOS_COL, photo.id, 'comments', commentId), commentPayload);
     batch.update(doc(db, PHOTOS_COL, photo.id), {
       commentsCount: increment(1),
       updatedAt: serverTimestamp(),
     });
 
-    if (photo.authorId !== user.uid) {
+    if (replyTarget && replyTarget.authorId !== user.uid) {
+      const replyNotifId = makeSafeId('ntf');
+      batch.set(doc(db, USERS_COL, replyTarget.authorId, 'notifications', replyNotifId), {
+        id: replyNotifId,
+        recipientId: replyTarget.authorId,
+        actorId: user.uid,
+        actorName: cleanAuthor,
+        photoId: photo.id,
+        photoTitle,
+        type: 'reply',
+        message: clampText(
+          `${cleanAuthor} odpowiedział(a) na Twój komentarz: „${snippet}”`,
+          FIELD_LIMITS.notificationMessage
+        ),
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    const shouldNotifyPhotoAuthor =
+      photo.authorId !== user.uid && (!replyTarget || replyTarget.authorId !== photo.authorId);
+
+    if (shouldNotifyPhotoAuthor) {
       const notifId = makeSafeId('ntf');
-      const photoTitle = clampText(
-        `${photo.vehicleModel}${photo.fleetNumber ? ` #${photo.fleetNumber}` : ''}`,
-        FIELD_LIMITS.photoTitle
-      );
       batch.set(doc(db, USERS_COL, photo.authorId, 'notifications', notifId), {
         id: notifId,
         recipientId: photo.authorId,
         actorId: user.uid,
-        actorName: clampText(authorName || 'Użytkownik', FIELD_LIMITS.displayName),
+        actorName: cleanAuthor,
         photoId: photo.id,
         photoTitle,
         type: 'comment',
         message: clampText(
-          `${authorName || 'Użytkownik'} skomentował(a): „${text.slice(0, 120)}${text.length > 120 ? '…' : ''}”`,
+          `${cleanAuthor} skomentował(a): „${snippet}”`,
           FIELD_LIMITS.notificationMessage
         ),
         read: false,

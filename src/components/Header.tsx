@@ -18,7 +18,9 @@ const NAV_ITEMS: { id: AppView; label: string }[] = [
 
 export function Header({ activeView, isSignedIn, onNavigate, onSignIn }: HeaderProps) {
   const isNavActive = (id: AppView) =>
-    activeView === id || (id === 'gallery' && activeView === 'photo');
+    activeView === id ||
+    (id === 'gallery' && activeView === 'photo') ||
+    (id === 'vehicles' && activeView === 'vehicle');
 
   return (
     <>

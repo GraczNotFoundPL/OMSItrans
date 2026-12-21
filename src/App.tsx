@@ -28,7 +28,9 @@ import { PhotoDetailView } from './components/PhotoDetailView';
 import { ProfileView } from './components/ProfileView';
 import { RankingView } from './components/RankingView';
 import { RegisterView } from './components/RegisterView';
-import { UploadView } from './components/UploadView';
+import { UploadPrefill, UploadView } from './components/UploadView';
+import { VehicleView } from './components/VehicleView';
+import { groupPhotosByVehicle } from './lib/vehicleKey';
 import { loadFavoriteIds, saveFavoriteIds } from './lib/favorites';
 import { auth, testConnection } from './lib/firebase';
 import {
@@ -36,6 +38,7 @@ import {
   deleteNotification,
   ensureUserProfile,
   fetchCommunityPhotos,
+  fetchFullPhotoUrl,
   markAllNotificationsRead,
   markNotificationRead,
   subscribeUserNotifications,
@@ -67,6 +70,7 @@ function parseHash(): ParsedRoute {
   if (!raw) return { view: 'gallery', param: null };
   const [segment, param] = raw.split('/');
   if (segment === 'pojazdy') return { view: 'vehicles', param: null };
+  if (segment === 'pojazd' && param) return { view: 'vehicle', param };
   if (segment === 'mapy') return { view: 'maps', param: null };
   if (segment === 'ranking') return { view: 'ranking', param: null };
   if (segment === 'dodaj') return { view: 'upload', param: null };
@@ -81,6 +85,8 @@ function buildHash(view: AppView, param?: string | null): string {
   switch (view) {
     case 'vehicles':
       return '#/pojazdy';
+    case 'vehicle':
+      return param ? `#/pojazd/${param}` : '#/pojazdy';
     case 'maps':
       return '#/mapy';
     case 'ranking':
@@ -108,6 +114,7 @@ export default function App() {
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [emailVerified, setEmailVerified] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -141,6 +148,7 @@ export default function App() {
 
   const [spotlightIndex, setSpotlightIndex] = useState(0);
   const [spotlightPaused, setSpotlightPaused] = useState(false);
+  const [uploadPrefill, setUploadPrefill] = useState<UploadPrefill | null>(null);
 
   const notify = useCallback((msg: string, tone: 'info' | 'error' = 'info') => {
     setToast({ msg, tone });
@@ -171,15 +179,20 @@ export default function App() {
   useEffect(() => {
     return onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
+      setEmailVerified(Boolean(nextUser?.emailVerified));
       if (nextUser) {
         try {
+          if (nextUser.emailVerified) {
+            await nextUser.getIdToken(false).catch(() => {});
+          }
           const [p, adminFlag] = await Promise.all([
             ensureUserProfile(nextUser),
             checkIsAdmin(nextUser).catch(() => false),
           ]);
           setProfile(p);
           setIsAdmin(adminFlag);
-        } catch {
+        } catch (err) {
+          console.error('Auth profile sync error:', err);
           setProfile(null);
           setIsAdmin(false);
         }
@@ -250,30 +263,56 @@ export default function App() {
     try {
       await sendEmailVerification(auth.currentUser);
       notify('Wysłaliśmy ponownie link weryfikacyjny na Twój e-mail.');
-    } catch {
-      notify('Nie udało się wysłać linku. Odczekaj chwilę.', 'error');
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      if (code === 'auth/too-many-requests') {
+        notify('Link był już niedawno wysłany. Sprawdź skrzynkę (również Spam) i odczekaj minutę.', 'info');
+      } else {
+        notify('Nie udało się wysłać linku weryfikacyjnego. Spróbuj za chwilę.', 'error');
+      }
     }
   };
 
   const handleRefreshVerification = async () => {
-    if (!auth.currentUser) return;
+    const current = auth.currentUser;
+    if (!current) return;
     try {
-      await auth.currentUser.reload();
-      const refreshed = auth.currentUser;
-      setUser(refreshed);
-      if (refreshed.emailVerified) {
-        const [p, adminFlag] = await Promise.all([
-          ensureUserProfile(refreshed),
-          checkIsAdmin(refreshed).catch(() => false),
-        ]);
-        setProfile(p);
-        setIsAdmin(adminFlag);
-        notify('Adres e-mail zweryfikowany! Pełny dostęp aktywny.');
-      } else {
-        notify('E-mail nie został jeszcze potwierdzony. Sprawdź skrzynkę i folder spam.', 'info');
-      }
-    } catch {
-      notify('Nie udało się odświeżyć statusu konta.', 'error');
+      await current.reload();
+    } catch (err) {
+      console.error('Auth reload error:', err);
+      notify('Nie udało się połączyć z Firebase Auth, aby sprawdzić status konta.', 'error');
+      return;
+    }
+
+    const refreshed = auth.currentUser;
+    if (!refreshed) return;
+    setUser(refreshed);
+    setEmailVerified(Boolean(refreshed.emailVerified));
+
+    if (!refreshed.emailVerified) {
+      notify('E-mail nie został jeszcze potwierdzony. Sprawdź skrzynkę i folder Spam.', 'info');
+      return;
+    }
+
+    // Force-refresh ID token so Firestore rules immediately see email_verified == true
+    try {
+      await refreshed.getIdToken(true);
+    } catch (err) {
+      console.error('Token refresh error:', err);
+    }
+
+    try {
+      const [p, adminFlag] = await Promise.all([
+        ensureUserProfile(refreshed),
+        checkIsAdmin(refreshed).catch(() => false),
+      ]);
+      setProfile(p);
+      setIsAdmin(adminFlag);
+      notify('Adres e-mail zweryfikowany! Pełny dostęp aktywny.');
+    } catch (err) {
+      console.error('Profile activation error:', err);
+      notify('E-mail potwierdzony, ale odśwież stronę (F5), aby dokończyć aktywację profilu.', 'info');
     }
   };
 
@@ -400,6 +439,24 @@ export default function App() {
   const safeSpotlightIndex =
     spotlightPhotos.length > 0 ? spotlightIndex % spotlightPhotos.length : 0;
   const featuredPhoto = spotlightPhotos[safeSpotlightIndex] || null;
+  const [featuredFullUrl, setFeaturedFullUrl] = useState('');
+
+  useEffect(() => {
+    if (!featuredPhoto) {
+      setFeaturedFullUrl('');
+      return;
+    }
+    let active = true;
+    setFeaturedFullUrl(featuredPhoto.imageUrl);
+    fetchFullPhotoUrl(featuredPhoto)
+      .then((resolved) => {
+        if (active && resolved) setFeaturedFullUrl(resolved);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [featuredPhoto]);
 
   useEffect(() => {
     if (route.view !== 'gallery' || hasActiveFilters || spotlightPaused || spotlightPhotos.length <= 1) {
@@ -416,6 +473,11 @@ export default function App() {
       ? allPhotos.findIndex((p) => p.id === route.param)
       : -1;
   const activePhoto = activePhotoIndex >= 0 ? allPhotos[activePhotoIndex] : null;
+  const vehicleSummaries = useMemo(() => groupPhotosByVehicle(allPhotos), [allPhotos]);
+  const activeVehicle =
+    route.view === 'vehicle' && route.param
+      ? vehicleSummaries.find((v) => v.key === route.param) || null
+      : null;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F8FA] text-[#0F172A] dark:bg-[#0B0D11] dark:text-[#F1F5F9] pb-16 md:pb-0">
@@ -516,7 +578,7 @@ export default function App() {
       </div>
 
       {/* Main Content */}
-      {user && !user.emailVerified && (
+      {user && !emailVerified && (
         <div className="border-b border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30">
           <div className="mx-auto max-w-7xl px-4 py-2.5 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
             <span>
@@ -562,7 +624,7 @@ export default function App() {
                   >
                     <div className="h-full w-full animate-ken-burns">
                       <FastImage
-                        src={featuredPhoto.imageUrl}
+                        src={featuredFullUrl || featuredPhoto.imageUrl}
                         alt={`${featuredPhoto.vehicleModel} na mapie ${featuredPhoto.mapName}`}
                         aspectClass="h-full w-full"
                         priority
@@ -1179,6 +1241,30 @@ export default function App() {
               setBrandFilter(brand);
               navigate('gallery');
             }}
+            onOpenVehicle={(key) => navigate('vehicle', key)}
+          />
+        )}
+
+        {route.view === 'vehicle' && (
+          <VehicleView
+            vehicle={activeVehicle}
+            onBack={() => navigate('vehicles')}
+            onOpenPhoto={(id) => navigate('photo', id)}
+            onFilterByMap={(mapName) => {
+              setMapFilter(mapName);
+              navigate('gallery');
+            }}
+            onAddPhotoForVehicle={(v) => {
+              setUploadPrefill({
+                vehicleBrand: v.brand,
+                vehicleModel: v.model,
+                category: v.category,
+                fleetNumber: v.fleetNumber,
+                registration: v.registration,
+                operator: v.operator,
+              });
+              navigate('upload');
+            }}
           />
         )}
 
@@ -1197,6 +1283,8 @@ export default function App() {
           <UploadView
             user={user}
             displayName={profile?.displayName || user?.displayName || 'Kierowca OMSI'}
+            prefill={uploadPrefill}
+            onPrefillConsumed={() => setUploadPrefill(null)}
             onSignIn={() => void handleSignIn()}
             onUploaded={(created) => {
               setCommunityPhotos((prev) => [created, ...prev]);
@@ -1295,6 +1383,7 @@ export default function App() {
               setMapFilter(mapName);
               navigate('gallery');
             }}
+            onOpenVehicle={(key) => navigate('vehicle', key)}
             onOpenProfile={(uid) => navigate('profile', uid)}
             onPhotoUpdated={(updated) => {
               setCommunityPhotos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));

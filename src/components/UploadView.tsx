@@ -13,9 +13,20 @@ import {
   VehicleCategory,
 } from '../types';
 
+export interface UploadPrefill {
+  vehicleBrand?: string;
+  vehicleModel?: string;
+  category?: VehicleCategory;
+  fleetNumber?: string;
+  registration?: string;
+  operator?: string;
+}
+
 interface UploadViewProps {
   user: User | null;
   displayName: string;
+  prefill?: UploadPrefill | null;
+  onPrefillConsumed?: () => void;
   onSignIn: () => void;
   onUploaded: (photo: PhotoRecord) => void;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
@@ -24,6 +35,8 @@ interface UploadViewProps {
 export function UploadView({
   user,
   displayName,
+  prefill,
+  onPrefillConsumed,
   onSignIn,
   onUploaded,
   onNotify,
@@ -51,8 +64,21 @@ export function UploadView({
   const [photoDate, setPhotoDate] = useState(new Date().toISOString().slice(0, 10));
   const [tagsRaw, setTagsRaw] = useState('');
   const [description, setDescription] = useState('');
+  const [watermarkEnabled, setWatermarkEnabled] = useState(true);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const rawFileRef = useRef<File | null>(null);
+
+  useEffect(() => {
+    if (!prefill) return;
+    if (prefill.vehicleBrand) setVehicleBrand(prefill.vehicleBrand);
+    if (prefill.vehicleModel) setVehicleModel(prefill.vehicleModel);
+    if (prefill.category) setCategory(prefill.category);
+    if (prefill.fleetNumber) setFleetNumber(prefill.fleetNumber);
+    if (prefill.registration) setRegistration(prefill.registration);
+    if (prefill.operator) setOperator(prefill.operator);
+    onPrefillConsumed?.();
+  }, [prefill, onPrefillConsumed]);
 
   useEffect(() => {
     return () => {
@@ -60,17 +86,36 @@ export function UploadView({
     };
   }, [bundle]);
 
-  const handleFile = async (file: File) => {
+  const watermarkText = watermarkEnabled
+    ? `© ${displayName || user?.displayName || 'Autor'} · OMSItrans`
+    : undefined;
+
+  const compressWithOptions = async (file: File, enableWm: boolean) => {
     setErrorMsg('');
     setCompressing(true);
     try {
-      const compressed = await compressScreenshot(file);
+      const wm = enableWm
+        ? `© ${displayName || user?.displayName || 'Autor'} · OMSItrans`
+        : undefined;
+      const compressed = await compressScreenshot(file, { watermarkText: wm });
       setOriginalKb(Math.max(1, Math.round(file.size / 1024)));
       setBundle(compressed);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Nie udało się przetworzyć obrazu.');
     } finally {
       setCompressing(false);
+    }
+  };
+
+  const handleFile = async (file: File) => {
+    rawFileRef.current = file;
+    await compressWithOptions(file, watermarkEnabled);
+  };
+
+  const handleToggleWatermark = (nextEnabled: boolean) => {
+    setWatermarkEnabled(nextEnabled);
+    if (rawFileRef.current) {
+      void compressWithOptions(rawFileRef.current, nextEnabled);
     }
   };
 
@@ -131,9 +176,17 @@ export function UploadView({
       onUploaded(created);
     } catch (err) {
       const raw = err instanceof Error ? err.message : '';
-      if (raw.includes('storage/') || raw.includes('unauthorized') || raw.includes('permission')) {
+      if (raw.includes('EMAIL_NOT_VERIFIED')) {
         setErrorMsg(
-          'Wgrywanie plików do Firebase Storage wymaga aktywnego kubełka/reguł w konsoli Firebase. Możesz teraz użyć opcji „Link HTTPS” (np. Imgur lub Postimages), aby od razu opublikować screen bez utraty opisu.'
+          'Twój adres e-mail nie jest jeszcze zweryfikowany. Kliknij link aktywacyjny w mailu, a potem naciśnij „Sprawdź ponownie” na pasku u góry strony.'
+        );
+      } else if (raw.startsWith('IMAGE_TOO_LARGE:')) {
+        setErrorMsg(
+          'Nie udało się wystarczająco skompresować tego pliku. Spróbuj zapisać zrzut w mniejszej rozdzielczości lub użyj zakładki „Link HTTPS”.'
+        );
+      } else if (raw.includes('permission-denied') || raw.includes('PERMISSION_DENIED')) {
+        setErrorMsg(
+          'Brak uprawnień do zapisu w bazie Firestore. Upewnij się, że masz zweryfikowany e-mail i odśwież stronę (F5).'
         );
       } else {
         setErrorMsg('Nie udało się opublikować screena. Sprawdź dane i spróbuj ponownie.');
@@ -170,7 +223,7 @@ export function UploadView({
           Nowy zrzut ekranu
         </h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Przesyłane pliki są automatycznie kompresowane do WebP z osobną miniaturką, aby galeria ładowała się błyskawicznie.
+          Przesyłane pliki są automatycznie kompresowane do WebP z osobną miniaturką i zapisywane bezpośrednio w bazie galerii.
         </p>
       </div>
 
@@ -205,75 +258,95 @@ export function UploadView({
           </div>
 
           {sourceMode === 'file' ? (
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragActive(true);
-              }}
-              onDragLeave={() => setDragActive(false)}
-              onDrop={onDrop}
-              className={`rounded-xl border border-dashed p-6 text-center transition-colors ${
-                dragActive
-                  ? 'border-amber-500 bg-amber-50/40 dark:bg-amber-500/10'
-                  : 'border-slate-300 dark:border-slate-700'
-              }`}
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={onFileChange}
-                className="hidden"
-              />
-              {bundle ? (
-                <div className="space-y-3">
-                  <img
-                    src={bundle.previewUrl}
-                    alt="Podgląd skompresowanego screena"
-                    className="mx-auto max-h-72 rounded-lg object-contain bg-black"
-                  />
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-                    <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-sans font-medium">
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      Skompresowano do WebP
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      {bundle.width}×{bundle.height} px
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      {originalKb} KB → {bundle.fileSizeKb} KB (miniatura {bundle.thumbSizeKb} KB)
-                    </span>
+            <div className="space-y-4">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragActive(true);
+                }}
+                onDragLeave={() => setDragActive(false)}
+                onDrop={onDrop}
+                className={`rounded-xl border border-dashed p-5 sm:p-6 text-center transition-colors ${
+                  dragActive
+                    ? 'border-amber-500 bg-amber-50/40 dark:bg-amber-500/10'
+                    : 'border-slate-300 dark:border-slate-700'
+                }`}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={onFileChange}
+                  className="hidden"
+                />
+                {bundle ? (
+                  <div className="space-y-3">
+                    <img
+                      src={bundle.previewUrl}
+                      alt="Podgląd skompresowanego screena"
+                      className="mx-auto max-h-72 rounded-lg object-contain bg-black"
+                    />
+                    <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+                      <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-sans font-medium">
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        Skompresowano do WebP
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {bundle.width}×{bundle.height} px
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {originalKb} KB → {bundle.fileSizeKb} KB (miniatura {bundle.thumbSizeKb} KB)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[40px]"
+                    >
+                      Zmień plik
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    Zmień plik
-                  </button>
-                </div>
-              ) : (
-                <div className="py-6 space-y-3">
-                  <Upload className="h-8 w-8 mx-auto text-slate-400" aria-hidden="true" />
-                  <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
-                    {compressing
-                      ? 'Optymalizowanie obrazu…'
-                      : 'Przeciągnij screen PNG/JPG/WebP tutaj lub wybierz z dysku'}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Maksymalna szerokość 1440 px + szybka miniatura 560 px.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="px-4 py-2 rounded-lg bg-slate-900 text-white dark:bg-slate-800 text-xs font-semibold hover:bg-slate-800 dark:hover:bg-slate-700 transition-colors"
-                  >
-                    Wybierz plik
-                  </button>
-                </div>
-              )}
+                ) : (
+                  <div className="py-6 space-y-3">
+                    <Upload className="h-8 w-8 mx-auto text-slate-400" aria-hidden="true" />
+                    <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                      {compressing
+                        ? 'Optymalizowanie obrazu…'
+                        : 'Przeciągnij screen PNG/JPG/WebP tutaj lub wybierz z dysku'}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Maks. 1280 px WebP + szybka miniatura 520 px — zapis w bazie galerii bez zewnętrznego hostingu.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-4 py-2.5 rounded-lg bg-slate-900 text-white dark:bg-slate-800 text-xs font-semibold hover:bg-slate-800 dark:hover:bg-slate-700 transition-colors min-h-[40px]"
+                    >
+                      Wybierz plik
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <label className="flex items-start gap-3 rounded-lg bg-slate-50 dark:bg-[#0B0D11] border border-slate-200/80 dark:border-slate-800 px-3.5 py-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={watermarkEnabled}
+                  onChange={(e) => handleToggleWatermark(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 accent-amber-600 shrink-0"
+                />
+                <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                  Dodaj dyskretny znak wodny autora na pełnym zdjęciu{' '}
+                  {watermarkText && (
+                    <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                      ({watermarkText})
+                    </span>
+                  )}
+                  . Miniaturki w siatce pozostają bez podpisu.
+                </span>
+              </label>
             </div>
           ) : (
             <div className="space-y-3">
@@ -522,7 +595,7 @@ export function UploadView({
           <button
             type="submit"
             disabled={submitting || compressing}
-            className="px-6 py-2.5 rounded-lg bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 text-sm font-semibold hover:bg-slate-800 dark:hover:bg-amber-400 disabled:opacity-50 transition-colors"
+            className="w-full sm:w-auto px-6 py-3 rounded-lg bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 text-sm font-semibold hover:bg-slate-800 dark:hover:bg-amber-400 disabled:opacity-50 transition-colors min-h-[44px]"
           >
             {submitting ? 'Publikowanie…' : 'Opublikuj screena'}
           </button>

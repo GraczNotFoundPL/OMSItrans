@@ -40,6 +40,10 @@ export function isValidImageUrl(url: string): boolean {
   );
 }
 
+export function isStoredDataUrl(url: string): boolean {
+  return url.startsWith('data:image/webp;base64,') || url.startsWith('data:image/jpeg;base64,');
+}
+
 export function sanitizeTags(raw: string): string[] {
   return raw
     .split(/[,#]+/)

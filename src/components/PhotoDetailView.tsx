@@ -2,10 +2,12 @@ import { User } from 'firebase/auth';
 import {
   ArrowLeft,
   Bookmark,
+  BusFront,
   Check,
   ChevronLeft,
   ChevronRight,
   Copy,
+  CornerDownRight,
   Maximize2,
   Pencil,
   Send,
@@ -13,16 +15,18 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addPhotoComment,
   deletePhotoComment,
   deletePhotoRecord,
+  fetchFullPhotoUrl,
   fetchUserRating,
   submitPhotoRating,
   subscribePhotoComments,
   updatePhotoMetadata,
 } from '../lib/firestoreApi';
+import { getVehicleKey } from '../lib/vehicleKey';
 import {
   FIELD_LIMITS,
   formatPolishDate,
@@ -56,6 +60,7 @@ interface PhotoDetailViewProps {
   onSignIn: () => void;
   onFilterByVehicle: (brand: string) => void;
   onFilterByMap: (mapName: string) => void;
+  onOpenVehicle: (vehicleKey: string) => void;
   onOpenProfile: (uid: string) => void;
   onPhotoUpdated: (photo: PhotoRecord) => void;
   onPhotoDeleted: (id: string) => void;
@@ -79,21 +84,27 @@ export function PhotoDetailView({
   onSignIn,
   onFilterByVehicle,
   onFilterByMap,
+  onOpenVehicle,
   onOpenProfile,
   onPhotoUpdated,
   onPhotoDeleted,
   onNotify,
 }: PhotoDetailViewProps) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [fullImageUrl, setFullImageUrl] = useState(photo.imageUrl);
   const [userRating, setUserRating] = useState<number | null>(null);
   const [ratingBusy, setRatingBusy] = useState(false);
   const [comments, setComments] = useState<CommentRecord[]>([]);
   const [commentText, setCommentText] = useState('');
+  const [replyTarget, setReplyTarget] = useState<CommentRecord | null>(null);
   const [commentBusy, setCommentBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [copiedMode, setCopiedMode] = useState<'link' | 'discord' | null>(null);
+  const commentInputRef = useRef<HTMLTextAreaElement>(null);
+
+  const vehicleKey = useMemo(() => getVehicleKey(photo), [photo]);
 
   const [editModel, setEditModel] = useState(photo.vehicleModel);
   const [editBrand, setEditBrand] = useState(photo.vehicleBrand);
@@ -131,6 +142,19 @@ export function PhotoDetailView({
     setEditTags(photo.tags.join(', '));
     setEditing(false);
     setConfirmDelete(false);
+  }, [photo]);
+
+  useEffect(() => {
+    let active = true;
+    setFullImageUrl(photo.imageUrl);
+    fetchFullPhotoUrl(photo)
+      .then((resolved) => {
+        if (active && resolved) setFullImageUrl(resolved);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [photo]);
 
   useEffect(() => {
@@ -218,15 +242,63 @@ export function PhotoDetailView({
     if (!trimmed) return;
     setCommentBusy(true);
     try {
-      await addPhotoComment(photo, user, displayName, trimmed);
+      await addPhotoComment(
+        photo,
+        user,
+        displayName,
+        trimmed,
+        replyTarget
+          ? {
+              id: replyTarget.replyToId || replyTarget.id,
+              authorId: replyTarget.authorId,
+              authorName: replyTarget.authorName,
+            }
+          : null
+      );
       setCommentText('');
+      setReplyTarget(null);
       onPhotoUpdated({ ...photo, commentsCount: photo.commentsCount + 1 });
-      onNotify('Komentarz został dodany.');
+      onNotify(replyTarget ? 'Odpowiedź została dodana.' : 'Komentarz został dodany.');
     } catch {
       onNotify('Nie udało się dodać komentarza.', 'error');
     } finally {
       setCommentBusy(false);
     }
+  };
+
+  const commentThreads = useMemo(() => {
+    const topIds = new Set(comments.filter((c) => !c.replyToId).map((c) => c.id));
+    const repliesByParent = new Map<string, CommentRecord[]>();
+    const roots: CommentRecord[] = [];
+
+    for (const c of comments) {
+      if (c.replyToId && topIds.has(c.replyToId)) {
+        const list = repliesByParent.get(c.replyToId) || [];
+        list.push(c);
+        repliesByParent.set(c.replyToId, list);
+      } else {
+        roots.push(c);
+      }
+    }
+
+    // Show replies oldest->newest within each thread so conversations read naturally
+    for (const list of repliesByParent.values()) {
+      list.reverse();
+    }
+
+    return roots.map((root) => ({
+      root,
+      replies: repliesByParent.get(root.id) || [],
+    }));
+  }, [comments]);
+
+  const handleStartReply = (comment: CommentRecord) => {
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    setReplyTarget(comment);
+    window.setTimeout(() => commentInputRef.current?.focus(), 40);
   };
 
   const handleDeleteComment = async (commentId: string) => {
@@ -327,8 +399,16 @@ export function PhotoDetailView({
       action: () => onFilterByVehicle(photo.vehicleBrand),
     },
     { label: 'Kategoria', value: CATEGORY_LABELS[photo.category] },
-    { label: 'Numer taborowy', value: photo.fleetNumber ? `#${photo.fleetNumber}` : 'Brak' },
-    { label: 'Nr rejestracyjny', value: photo.registration || 'Brak' },
+    {
+      label: 'Numer taborowy',
+      value: photo.fleetNumber ? `#${photo.fleetNumber}` : 'Brak',
+      action: photo.fleetNumber ? () => onOpenVehicle(vehicleKey) : undefined,
+    },
+    {
+      label: 'Nr rejestracyjny',
+      value: photo.registration || 'Brak',
+      action: photo.registration ? () => onOpenVehicle(vehicleKey) : undefined,
+    },
     { label: 'Przewoźnik / Zajezdnia', value: photo.operator },
     { label: 'Linia', value: photo.line || 'Brak / Przejazd techniczny' },
     {
@@ -362,25 +442,25 @@ export function PhotoDetailView({
           Powrót do galerii
         </button>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             disabled={!hasPrev}
             onClick={onPrev}
             aria-label="Poprzednie zdjęcie"
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors min-h-[40px]"
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            Poprzednie
+            <span className="hidden xs:inline sm:inline">Poprzednie</span>
           </button>
           <button
             type="button"
             disabled={!hasNext}
             onClick={onNext}
             aria-label="Następne zdjęcie"
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors min-h-[40px]"
           >
-            Następne
+            <span className="hidden xs:inline sm:inline">Następne</span>
             <ChevronRight className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
@@ -396,7 +476,7 @@ export function PhotoDetailView({
             aria-label="Powiększ zdjęcie na pełny ekran"
           >
             <FastImage
-              src={photo.imageUrl}
+              src={fullImageUrl}
               alt={`${photo.vehicleModel} #${photo.fleetNumber} na mapie ${photo.mapName}`}
               aspectClass="aspect-[16/9] max-h-[72vh] w-full"
               fit="contain"
@@ -708,41 +788,64 @@ export function PhotoDetailView({
             </h2>
 
             {user && !photo.isDemoShowcase ? (
-              <form onSubmit={handleCommentSubmit} className="space-y-2">
+              <form onSubmit={handleCommentSubmit} className="space-y-2.5">
+                {replyTarget && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                    <span className="inline-flex items-center gap-1.5 truncate">
+                      <CornerDownRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Odpowiedź do <strong>@{replyTarget.authorName}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setReplyTarget(null)}
+                      aria-label="Anuluj odpowiedź"
+                      className="p-1 rounded hover:bg-amber-200/60 dark:hover:bg-amber-900/40 shrink-0"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
                 <textarea
+                  ref={commentInputRef}
                   value={commentText}
                   onChange={(e) => setCommentText(e.target.value)}
                   maxLength={FIELD_LIMITS.commentText}
                   rows={3}
-                  placeholder="Napisz komentarz o taborze, mapie lub kadrze…"
+                  placeholder={
+                    replyTarget
+                      ? `Napisz odpowiedź do @${replyTarget.authorName}…`
+                      : 'Napisz komentarz o taborze, mapie lub kadrze…'
+                  }
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500"
                 />
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-3">
                   <span className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
                     {commentText.length}/{FIELD_LIMITS.commentText}
                   </span>
                   <button
                     type="submit"
                     disabled={commentBusy || !commentText.trim()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 text-xs font-semibold hover:bg-slate-800 dark:hover:bg-amber-400 disabled:opacity-40 transition-colors"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 text-xs font-semibold hover:bg-slate-800 dark:hover:bg-amber-400 disabled:opacity-40 transition-colors min-h-[40px]"
                   >
                     <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                    {commentBusy ? 'Wysyłanie…' : 'Dodaj komentarz'}
+                    {commentBusy
+                      ? 'Wysyłanie…'
+                      : replyTarget
+                      ? 'Wyślij odpowiedź'
+                      : 'Dodaj komentarz'}
                   </button>
                 </div>
               </form>
             ) : (
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#13161C] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs text-slate-600 dark:text-slate-400">
-                  {photo.isDemoShowcase
-                    ? 'Zaimportuj archiwum do bazy Firestore (przycisk w galerii) lub dodaj własny screen, aby komentować.'
-                    : 'Zaloguj się, aby wziąć udział w dyskusji.'}
+                  Zaloguj się, aby wziąć udział w dyskusji i odpowiadać na komentarze.
                 </p>
                 {!user && (
                   <button
                     type="button"
                     onClick={onSignIn}
-                    className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold"
+                    className="px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold min-h-[38px]"
                   >
                     Zaloguj się
                   </button>
@@ -756,43 +859,125 @@ export function PhotoDetailView({
                   Brak komentarzy pod tym zdjęciem. Bądź pierwszy.
                 </p>
               ) : (
-                comments.map((comment) => {
-                  const canDelete =
+                commentThreads.map(({ root, replies }) => {
+                  const canDeleteRoot =
                     user &&
-                    (comment.authorId === user.uid || photo.authorId === user.uid || isAdmin);
+                    (root.authorId === user.uid || photo.authorId === user.uid || isAdmin);
                   return (
-                    <article key={comment.id} className="py-4 flex items-start justify-between gap-4">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <div key={root.id} className="py-4 space-y-3">
+                      <article className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => onOpenProfile(root.authorId)}
+                              className="font-semibold text-slate-900 dark:text-slate-100 hover:underline"
+                            >
+                              {root.authorName}
+                            </button>
+                            {root.replyToAuthorName && (
+                              <span className="text-slate-500 dark:text-slate-400">
+                                do @{root.replyToAuthorName}
+                              </span>
+                            )}
+                            <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+                              ·
+                            </span>
+                            <time className="text-slate-500 dark:text-slate-400">
+                              {formatRelativeTime(root.createdAt)}
+                            </time>
+                          </div>
+                          <p className="mt-1.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words">
+                            {root.text}
+                          </p>
+                          <div className="mt-1.5 flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => handleStartReply(root)}
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-amber-700 dark:text-slate-400 dark:hover:text-amber-400 py-1 min-h-[32px]"
+                            >
+                              <CornerDownRight className="h-3 w-3" aria-hidden="true" />
+                              Odpowiedz
+                            </button>
+                          </div>
+                        </div>
+                        {canDeleteRoot && (
                           <button
                             type="button"
-                            onClick={() => onOpenProfile(comment.authorId)}
-                            className="font-semibold text-slate-900 dark:text-slate-100 hover:underline"
+                            onClick={() => handleDeleteComment(root.id)}
+                            aria-label="Usuń komentarz"
+                            className="p-2 rounded-md text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 min-h-[36px] min-w-[36px]"
                           >
-                            {comment.authorName}
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
-                          <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
-                            ·
-                          </span>
-                          <time className="text-slate-500 dark:text-slate-400">
-                            {formatRelativeTime(comment.createdAt)}
-                          </time>
+                        )}
+                      </article>
+
+                      {replies.length > 0 && (
+                        <div className="ml-4 sm:ml-6 pl-3.5 sm:pl-4 border-l-2 border-slate-200 dark:border-slate-800 space-y-3">
+                          {replies.map((reply) => {
+                            const canDeleteReply =
+                              user &&
+                              (reply.authorId === user.uid ||
+                                photo.authorId === user.uid ||
+                                isAdmin);
+                            return (
+                              <article
+                                key={reply.id}
+                                className="flex items-start justify-between gap-3"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenProfile(reply.authorId)}
+                                      className="font-semibold text-slate-900 dark:text-slate-100 hover:underline"
+                                    >
+                                      {reply.authorName}
+                                    </button>
+                                    {reply.replyToAuthorName && (
+                                      <span className="text-[11px] text-amber-700 dark:text-amber-400">
+                                        @{reply.replyToAuthorName}
+                                      </span>
+                                    )}
+                                    <span
+                                      className="text-slate-300 dark:text-slate-700"
+                                      aria-hidden="true"
+                                    >
+                                      ·
+                                    </span>
+                                    <time className="text-slate-500 dark:text-slate-400">
+                                      {formatRelativeTime(reply.createdAt)}
+                                    </time>
+                                  </div>
+                                  <p className="mt-1 text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words">
+                                    {reply.text}
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStartReply(reply)}
+                                    className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-amber-700 dark:text-slate-400 dark:hover:text-amber-400 py-1 min-h-[32px]"
+                                  >
+                                    <CornerDownRight className="h-3 w-3" aria-hidden="true" />
+                                    Odpowiedz
+                                  </button>
+                                </div>
+                                {canDeleteReply && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteComment(reply.id)}
+                                    aria-label="Usuń odpowiedź"
+                                    className="p-2 rounded-md text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 min-h-[36px] min-w-[36px]"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </article>
+                            );
+                          })}
                         </div>
-                        <p className="mt-1.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words">
-                          {comment.text}
-                        </p>
-                      </div>
-                      {canDelete && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteComment(comment.id)}
-                          aria-label="Usuń komentarz"
-                          className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
                       )}
-                    </article>
+                    </div>
                   );
                 })
               )}
@@ -846,12 +1031,21 @@ export function PhotoDetailView({
             </div>
           </dl>
 
-          {/* Utility actions: Save favorite, Copy Link, Copy for Discord/Forum */}
+          {/* Utility actions: Vehicle card, Save favorite, Copy Link, Copy for Discord/Forum */}
           <div className="border-t border-slate-200 dark:border-slate-800 px-5 py-4 flex flex-wrap gap-2">
             <button
               type="button"
+              onClick={() => onOpenVehicle(vehicleKey)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-500/40 bg-amber-50/70 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 text-xs font-semibold transition-colors min-h-[38px]"
+            >
+              <BusFront className="h-3.5 w-3.5" aria-hidden="true" />
+              Karta pojazdu
+            </button>
+
+            <button
+              type="button"
               onClick={() => onToggleFavorite(photo.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium transition-colors min-h-[38px] ${
                 isFavorite
                   ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
                   : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -867,7 +1061,7 @@ export function PhotoDetailView({
             <button
               type="button"
               onClick={() => void handleCopy('link')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[38px]"
             >
               {copiedMode === 'link' ? (
                 <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
@@ -880,7 +1074,7 @@ export function PhotoDetailView({
             <button
               type="button"
               onClick={() => void handleCopy('discord')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[38px]"
             >
               {copiedMode === 'discord' ? (
                 <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
@@ -950,7 +1144,7 @@ export function PhotoDetailView({
             <X className="h-5 w-5" />
           </button>
           <img
-            src={photo.imageUrl}
+            src={fullImageUrl}
             alt={`${photo.vehicleModel} #${photo.fleetNumber}`}
             onClick={(e) => e.stopPropagation()}
             className="animate-stage-in max-h-full max-w-full object-contain select-none"

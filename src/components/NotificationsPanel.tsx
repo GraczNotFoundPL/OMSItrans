@@ -1,4 +1,4 @@
-import { Bell, BellOff, CheckCheck, MessageSquare, Star, Trash2, X } from 'lucide-react';
+import { Bell, BellOff, CheckCheck, CornerDownRight, MessageSquare, Star, Trash2, X } from 'lucide-react';
 import { formatRelativeTime } from '../lib/validation';
 import { NotificationRecord } from '../types';
 
@@ -86,7 +86,7 @@ export function NotificationsPanel({
                 : browserNotifPermission === 'denied'
                 ? 'Zablokowane w ustawieniach przeglądarki.'
                 : browserNotifEnabled
-                ? 'Aktywne dla nowych komentarzy i ocen.'
+                ? 'Aktywne dla komentarzy, odpowiedzi i ocen.'
                 : 'Włącz alerty w systemie i na telefonie.'}
             </p>
           </div>
@@ -136,6 +136,8 @@ export function NotificationsPanel({
                 <div className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-500">
                   {item.type === 'comment' ? (
                     <MessageSquare className="h-4 w-4" aria-hidden="true" />
+                  ) : item.type === 'reply' ? (
+                    <CornerDownRight className="h-4 w-4" aria-hidden="true" />
                   ) : (
                     <Star className="h-4 w-4" aria-hidden="true" />
                   )}

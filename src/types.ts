@@ -8,9 +8,19 @@ export type VehicleCategory =
 
 export type SimulatorVersion = 'OMSI 2' | 'OpenOMSI';
 
-export type NotificationType = 'comment' | 'rating';
+export type NotificationType = 'comment' | 'rating' | 'reply';
 
-export type AppView = 'gallery' | 'vehicles' | 'maps' | 'ranking' | 'upload' | 'profile' | 'photo' | 'admin' | 'register';
+export type AppView =
+  | 'gallery'
+  | 'vehicles'
+  | 'vehicle'
+  | 'maps'
+  | 'ranking'
+  | 'upload'
+  | 'profile'
+  | 'photo'
+  | 'admin'
+  | 'register';
 
 export interface AdminEntry {
   uid: string;
@@ -70,6 +80,9 @@ export interface CommentRecord {
   authorId: string;
   authorName: string;
   text: string;
+  replyToId?: string;
+  replyToAuthorId?: string;
+  replyToAuthorName?: string;
   createdAt?: unknown;
 }
 

@@ -45,22 +45,26 @@ service cloud.firestore {
     function isValidImageUrl(url) {
       return url is string &&
         url.size() >= 1 &&
-        url.size() <= 600 &&
         (
-          url.matches('^https://.*') ||
-          url.matches('^\\./.*') ||
-          url.matches('^/src/assets/images/.*')
+          (url.size() <= 600 && (
+            url.matches('^https://.*') ||
+            url.matches('^\\./.*') ||
+            url.matches('^/src/assets/images/.*')
+          )) ||
+          (url.size() <= 90000 && url.matches('^data:image/(webp|jpeg);base64,.*'))
         );
     }
 
     function isValidOptionalUrl(url) {
       return url is string &&
-        url.size() <= 600 &&
         (
           url.size() == 0 ||
-          url.matches('^https://.*') ||
-          url.matches('^\\./.*') ||
-          url.matches('^/src/assets/images/.*')
+          (url.size() <= 600 && (
+            url.matches('^https://.*') ||
+            url.matches('^\\./.*') ||
+            url.matches('^/src/assets/images/.*')
+          )) ||
+          (url.size() <= 90000 && url.matches('^data:image/(webp|jpeg);base64,.*'))
         );
     }
 
@@ -211,13 +215,26 @@ service cloud.firestore {
 
     function isValidComment(data) {
       return data.keys().hasAll(['id', 'photoId', 'authorId', 'authorName', 'text', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'photoId', 'authorId', 'authorName', 'text', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id',
+          'photoId',
+          'authorId',
+          'authorName',
+          'text',
+          'replyToId',
+          'replyToAuthorId',
+          'replyToAuthorName',
+          'createdAt'
+        ]) &&
         isValidId(data.id) &&
         isValidId(data.photoId) &&
         isValidId(data.authorId) &&
         data.authorId == request.auth.uid &&
         data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
         data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        (!('replyToId' in data) || isValidId(data.replyToId)) &&
+        (!('replyToAuthorId' in data) || isValidId(data.replyToAuthorId)) &&
+        (!('replyToAuthorName' in data) || (data.replyToAuthorName is string && data.replyToAuthorName.size() >= 1 && data.replyToAuthorName.size() <= 60)) &&
         data.createdAt is timestamp;
     }
 
@@ -252,7 +269,7 @@ service cloud.firestore {
         data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 60 &&
         isValidId(data.photoId) &&
         data.photoTitle is string && data.photoTitle.size() >= 1 && data.photoTitle.size() <= 120 &&
-        data.type in ['comment', 'rating'] &&
+        data.type in ['comment', 'rating', 'reply'] &&
         data.message is string && data.message.size() >= 1 && data.message.size() <= 240 &&
         data.read is bool &&
         data.createdAt is timestamp;
@@ -334,7 +351,10 @@ service cloud.firestore {
           incoming().read == false &&
           incoming().createdAt == request.time &&
           exists(/databases/$(database)/documents/photos/$(incoming().photoId)) &&
-          get(/databases/$(database)/documents/photos/$(incoming().photoId)).data.authorId == userId;
+          (
+            incoming().type == 'reply' ||
+            get(/databases/$(database)/documents/photos/$(incoming().photoId)).data.authorId == userId
+          );
         allow update: if isVerified() &&
           isValidId(userId) &&
           isValidId(notificationId) &&
@@ -348,6 +368,25 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt;
         allow delete: if isVerified() && isValidId(userId) && isValidId(notificationId) && request.auth.uid == userId;
       }
+    }
+
+    // Full-resolution compressed WebP blobs (Starter-tier alternative to Firebase Storage)
+    match /photoBlobs/{photoId} {
+      allow get: if isValidId(photoId);
+      allow list: if false;
+      allow create: if isVerified() &&
+        isValidId(photoId) &&
+        incoming().keys().hasAll(['id', 'authorId', 'fullDataUrl', 'createdAt']) &&
+        incoming().keys().hasOnly(['id', 'authorId', 'fullDataUrl', 'createdAt']) &&
+        incoming().id == photoId &&
+        incoming().authorId == request.auth.uid &&
+        incoming().fullDataUrl is string &&
+        incoming().fullDataUrl.size() >= 32 &&
+        incoming().fullDataUrl.size() <= 750000 &&
+        incoming().fullDataUrl.matches('^data:image/(webp|jpeg);base64,.*') &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(photoId) && (existing().authorId == request.auth.uid || isAdmin());
     }
 
     // Photos archive (public gallery)
