@@ -275,10 +275,58 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'id',
+          'targetType',
+          'targetId',
+          'photoId',
+          'photoTitle',
+          'targetAuthorName',
+          'reason',
+          'details',
+          'reporterId',
+          'reporterName',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'targetType',
+          'targetId',
+          'photoId',
+          'photoTitle',
+          'commentText',
+          'targetAuthorName',
+          'reason',
+          'details',
+          'reporterId',
+          'reporterName',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.targetType in ['photo', 'comment'] &&
+        isValidId(data.targetId) &&
+        isValidId(data.photoId) &&
+        data.photoTitle is string && data.photoTitle.size() >= 1 && data.photoTitle.size() <= 120 &&
+        (!('commentText' in data) || (data.commentText is string && data.commentText.size() <= 300)) &&
+        data.targetAuthorName is string && data.targetAuthorName.size() >= 1 && data.targetAuthorName.size() <= 60 &&
+        data.reason in ['spam', 'copyright', 'wrong_info', 'other'] &&
+        data.details is string && data.details.size() <= 500 &&
+        isValidId(data.reporterId) &&
+        data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 60 &&
+        data.status in ['open', 'resolved', 'dismissed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // Admin registry (bootstrap email + granted UIDs)
     match /admins/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
-      allow list: if isAdmin() && resource.data.uid is string;
+      allow list: if isAdmin() && request.query.limit != null && request.query.limit <= 100;
       allow create: if isAdmin() &&
         isValidId(userId) &&
         isValidAdminEntry(incoming()) &&
@@ -287,6 +335,32 @@ service cloud.firestore {
         incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // Moderation reports queue (photo & comment reports)
+    match /reports/{reportId} {
+      allow get: if isAdmin() && isValidId(reportId);
+      allow list: if isAdmin() && request.query.limit != null && request.query.limit <= 100;
+      allow create: if isVerified() &&
+        isValidId(reportId) &&
+        isValidReport(incoming()) &&
+        incoming().id == reportId &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(reportId) &&
+        isValidReport(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().targetType == existing().targetType &&
+        incoming().targetId == existing().targetId &&
+        incoming().photoId == existing().photoId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(reportId);
     }
 
     // Public profiles (zero PII)
@@ -392,7 +466,7 @@ service cloud.firestore {
     // Photos archive (public gallery)
     match /photos/{photoId} {
       allow get: if isValidId(photoId);
-      allow list: if resource.data.category is string;
+      allow list: if request.query.limit != null && request.query.limit <= 100;
       allow create: if isVerified() &&
         isValidId(photoId) &&
         isValidPhoto(incoming()) &&

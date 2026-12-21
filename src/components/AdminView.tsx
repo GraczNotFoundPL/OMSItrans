@@ -1,21 +1,36 @@
 import { User } from 'firebase/auth';
 import {
+  CheckCircle2,
   ExternalLink,
+  Flag,
   Search,
   Shield,
   ShieldOff,
   Trash2,
+  XCircle,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  deletePhotoComment,
   deletePhotoRecord,
+  deleteReport,
   fetchAdminEntries,
   fetchAllUsers,
+  fetchReports,
   grantAdminRole,
   revokeAdminRole,
+  updateReportStatus,
 } from '../lib/firestoreApi';
-import { formatAverageRating, formatPolishDate } from '../lib/validation';
-import { AdminEntry, CATEGORY_LABELS, PhotoRecord, UserProfile } from '../types';
+import { formatAverageRating, formatPolishDate, formatRelativeTime } from '../lib/validation';
+import {
+  AdminEntry,
+  CATEGORY_LABELS,
+  PhotoRecord,
+  REPORT_REASON_LABELS,
+  ReportRecord,
+  ReportStatus,
+  UserProfile,
+} from '../types';
 import { FastImage } from './FastImage';
 
 interface AdminViewProps {
@@ -37,29 +52,41 @@ export function AdminView({
   onPhotoDeleted,
   onNotify,
 }: AdminViewProps) {
-  const [tab, setTab] = useState<'photos' | 'users'>('photos');
+  const [tab, setTab] = useState<'photos' | 'reports' | 'users'>('photos');
   const [search, setSearch] = useState('');
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [adminEntries, setAdminEntries] = useState<AdminEntry[]>([]);
+  const [reports, setReports] = useState<ReportRecord[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
+  const [loadingReports, setLoadingReports] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyUid, setBusyUid] = useState<string | null>(null);
+  const [busyReportId, setBusyReportId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isAdmin || !user) return;
     let active = true;
     setLoadingUsers(true);
-    Promise.all([fetchAllUsers(100), fetchAdminEntries(50)])
-      .then(([allUsers, admins]) => {
+    setLoadingReports(true);
+    Promise.allSettled([fetchAllUsers(100), fetchAdminEntries(50), fetchReports(80)])
+      .then(([usersRes, adminsRes, reportsRes]) => {
         if (!active) return;
-        setUsers(allUsers);
-        setAdminEntries(admins);
-      })
-      .catch(() => {
-        if (active) onNotify('Nie udało się pobrać listy użytkowników.', 'error');
+        let hadError = false;
+        if (usersRes.status === 'fulfilled') setUsers(usersRes.value);
+        else hadError = true;
+        if (adminsRes.status === 'fulfilled') setAdminEntries(adminsRes.value);
+        else hadError = true;
+        if (reportsRes.status === 'fulfilled') setReports(reportsRes.value);
+        else hadError = true;
+        if (hadError) {
+          onNotify('Część danych panelu admina nie mogła zostać pobrana.', 'error');
+        }
       })
       .finally(() => {
-        if (active) setLoadingUsers(false);
+        if (active) {
+          setLoadingUsers(false);
+          setLoadingReports(false);
+        }
       });
     return () => {
       active = false;
@@ -94,6 +121,22 @@ export function AdminView({
       [u.displayName, u.uid, u.favoriteMap, u.favoriteVehicle].join(' ').toLowerCase().includes(q)
     );
   }, [users, search]);
+
+  const openReportsCount = useMemo(
+    () => reports.filter((r) => r.status === 'open').length,
+    [reports]
+  );
+
+  const filteredReports = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return reports;
+    return reports.filter((r) =>
+      [r.photoTitle, r.targetAuthorName, r.reporterName, r.details, r.commentText || '']
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [reports, search]);
 
   const totalComments = livePhotos.reduce((acc, p) => acc + p.commentsCount, 0);
   const totalRatings = livePhotos.reduce((acc, p) => acc + p.ratingCount, 0);
@@ -167,6 +210,60 @@ export function AdminView({
     }
   };
 
+  const handleReportStatus = async (reportId: string, status: ReportStatus) => {
+    setBusyReportId(reportId);
+    try {
+      await updateReportStatus(reportId, status);
+      setReports((prev) => prev.map((r) => (r.id === reportId ? { ...r, status } : r)));
+      onNotify(status === 'resolved' ? 'Oznaczono jako rozwiązane.' : 'Zgłoszenie odrzucono.');
+    } catch {
+      onNotify('Nie udało się zaktualizować zgłoszenia.', 'error');
+    } finally {
+      setBusyReportId(null);
+    }
+  };
+
+  const handleDeleteReportedTarget = async (report: ReportRecord) => {
+    setBusyReportId(report.id);
+    try {
+      if (report.targetType === 'comment') {
+        await deletePhotoComment(report.photoId, report.targetId);
+      } else {
+        const photo = photos.find((p) => p.id === report.photoId);
+        if (photo) {
+          await deletePhotoRecord(photo);
+          onPhotoDeleted(photo.id);
+        }
+      }
+      await updateReportStatus(report.id, 'resolved');
+      setReports((prev) =>
+        prev.map((r) => (r.id === report.id ? { ...r, status: 'resolved' } : r))
+      );
+      onNotify(
+        report.targetType === 'comment'
+          ? 'Komentarz usunięty, zgłoszenie rozwiązane.'
+          : 'Zdjęcie usunięte, zgłoszenie rozwiązane.'
+      );
+    } catch {
+      onNotify('Nie udało się usunąć zgłoszonej treści.', 'error');
+    } finally {
+      setBusyReportId(null);
+    }
+  };
+
+  const handleRemoveReport = async (reportId: string) => {
+    setBusyReportId(reportId);
+    try {
+      await deleteReport(reportId);
+      setReports((prev) => prev.filter((r) => r.id !== reportId));
+      onNotify('Usunięto wpis zgłoszenia.');
+    } catch {
+      onNotify('Nie udało się usunąć wpisu zgłoszenia.', 'error');
+    } finally {
+      setBusyReportId(null);
+    }
+  };
+
   return (
     <div className="space-y-6 pb-10">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
@@ -210,7 +307,7 @@ export function AdminView({
 
       {/* Tab switcher + filter input */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-[#13161C] self-start">
+        <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-[#13161C] self-start overflow-x-auto max-w-full">
           <button
             type="button"
             onClick={() => setTab('photos')}
@@ -224,6 +321,25 @@ export function AdminView({
           </button>
           <button
             type="button"
+            onClick={() => setTab('reports')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+              tab === 'reports'
+                ? 'bg-white dark:bg-[#1F2530] text-slate-900 dark:text-slate-100 shadow-sm'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+            Zgłoszenia
+            {openReportsCount > 0 ? (
+              <span className="font-mono font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                ({openReportsCount})
+              </span>
+            ) : (
+              <span className="font-mono tabular-nums">({reports.length})</span>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() => setTab('users')}
             className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
               tab === 'users'
@@ -231,7 +347,7 @@ export function AdminView({
                 : 'text-slate-600 dark:text-slate-400'
             }`}
           >
-            Użytkownicy i admini ({users.length})
+            Użytkownicy ({users.length})
           </button>
         </div>
 
@@ -244,7 +360,13 @@ export function AdminView({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={tab === 'photos' ? 'Szukaj zdjęcia lub autora…' : 'Szukaj użytkownika…'}
+            placeholder={
+              tab === 'photos'
+                ? 'Szukaj zdjęcia lub autora…'
+                : tab === 'reports'
+                ? 'Szukaj zgłoszenia…'
+                : 'Szukaj użytkownika…'
+            }
             className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] pl-9 pr-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
           />
         </div>
@@ -256,7 +378,7 @@ export function AdminView({
           {filteredPhotos.length === 0 ? (
             <div className="px-6 py-12 text-center text-sm text-slate-500 dark:text-slate-400">
               {livePhotos.length === 0
-                ? 'Brak zdjęć w bazie Firestore. Dodaj screena lub użyj przycisku importu powyżej.'
+                ? 'Brak zdjęć w bazie Firestore.'
                 : 'Brak wyników pasujących do wyszukiwania.'}
             </div>
           ) : (
@@ -332,6 +454,134 @@ export function AdminView({
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Moderation Reports queue */}
+      {tab === 'reports' && (
+        <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C]">
+          {loadingReports ? (
+            <div className="px-6 py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+              Ładowanie zgłoszeń…
+            </div>
+          ) : filteredReports.length === 0 ? (
+            <div className="px-6 py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+              Brak zgłoszeń do rozpatrzenia.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              {filteredReports.map((report) => {
+                const isBusy = busyReportId === report.id;
+                const isOpen = report.status === 'open';
+                return (
+                  <div key={report.id} className="p-4 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="text-xs font-medium">
+                          <span
+                            className={
+                              isOpen
+                                ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                                : report.status === 'resolved'
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-slate-500 dark:text-slate-400'
+                            }
+                          >
+                            {isOpen
+                              ? 'Otwarte'
+                              : report.status === 'resolved'
+                              ? 'Rozwiązane'
+                              : 'Odrzucone'}
+                          </span>
+                          <span className="mx-1.5 text-slate-300 dark:text-slate-700">·</span>
+                          <span className="text-slate-700 dark:text-slate-300">
+                            {report.targetType === 'photo' ? 'Zdjęcie' : 'Komentarz'}
+                          </span>
+                          <span className="mx-1.5 text-slate-300 dark:text-slate-700">·</span>
+                          <span className="text-amber-700 dark:text-amber-400">
+                            {REPORT_REASON_LABELS[report.reason]}
+                          </span>
+                        </p>
+                        <p className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {report.photoTitle}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Autor treści: {report.targetAuthorName} · Zgłosił(a): {report.reporterName}{' '}
+                          · {formatRelativeTime(report.createdAt)}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenPhoto(report.photoId)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                        Otwórz zdjęcie
+                      </button>
+                    </div>
+
+                    {report.commentText && (
+                      <blockquote className="rounded-lg bg-slate-50 dark:bg-[#0B0D11] border border-slate-200/80 dark:border-slate-800 px-3 py-2 text-xs text-slate-700 dark:text-slate-300">
+                        „{report.commentText}”
+                      </blockquote>
+                    )}
+
+                    {report.details && (
+                      <p className="text-xs text-slate-600 dark:text-slate-400">
+                        Opis zgłaszającego: {report.details}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isOpen && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleDeleteReportedTarget(report)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            {report.targetType === 'photo' ? 'Usuń zdjęcie' : 'Usuń komentarz'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleReportStatus(report.id, 'resolved')}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-xs font-medium disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Rozwiązane
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleReportStatus(report.id, 'dismissed')}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium disabled:opacity-50"
+                          >
+                            <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                            Odrzuć
+                          </button>
+                        </>
+                      )}
+                      {!isOpen && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleRemoveReport(report.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Usuń z archiwum
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

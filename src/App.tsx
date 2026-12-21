@@ -39,6 +39,7 @@ import {
   ensureUserProfile,
   fetchCommunityPhotos,
   fetchFullPhotoUrl,
+  fetchPhotoById,
   markAllNotificationsRead,
   markNotificationRead,
   subscribeUserNotifications,
@@ -121,6 +122,9 @@ export default function App() {
 
   const [communityPhotos, setCommunityPhotos] = useState<PhotoRecord[]>([]);
   const [photosLoading, setPhotosLoading] = useState(true);
+  const [photosError, setPhotosError] = useState<string | null>(null);
+  const [directPhoto, setDirectPhoto] = useState<PhotoRecord | null>(null);
+  const [directPhotoLoading, setDirectPhotoLoading] = useState(false);
 
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -208,12 +212,15 @@ export default function App() {
 
   const loadPhotos = useCallback(async () => {
     setPhotosLoading(true);
+    setPhotosError(null);
     try {
       const items = await fetchCommunityPhotos(80);
       setCommunityPhotos(items);
     } catch (err) {
       console.error('Load photos error:', err);
-      notify('Nie udało się pobrać listy zdjęć z bazy. Odśwież stronę za chwilę.', 'error');
+      const msg = 'Nie udało się pobrać listy zdjęć z bazy Firestore.';
+      setPhotosError(msg);
+      notify(msg, 'error');
     } finally {
       setPhotosLoading(false);
     }
@@ -473,7 +480,38 @@ export default function App() {
     route.view === 'photo' && route.param
       ? allPhotos.findIndex((p) => p.id === route.param)
       : -1;
-  const activePhoto = activePhotoIndex >= 0 ? allPhotos[activePhotoIndex] : null;
+  const activePhoto =
+    activePhotoIndex >= 0
+      ? allPhotos[activePhotoIndex]
+      : route.view === 'photo' && route.param && directPhoto?.id === route.param
+      ? directPhoto
+      : null;
+
+  useEffect(() => {
+    if (route.view !== 'photo' || !route.param) {
+      setDirectPhoto(null);
+      return;
+    }
+    if (activePhotoIndex >= 0) {
+      setDirectPhoto(null);
+      return;
+    }
+    let active = true;
+    setDirectPhotoLoading(true);
+    fetchPhotoById(route.param)
+      .then((found) => {
+        if (active) setDirectPhoto(found);
+      })
+      .catch(() => {
+        if (active) setDirectPhoto(null);
+      })
+      .finally(() => {
+        if (active) setDirectPhotoLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [route.view, route.param, activePhotoIndex]);
   const vehicleSummaries = useMemo(() => groupPhotosByVehicle(allPhotos), [allPhotos]);
   const activeVehicle =
     route.view === 'vehicle' && route.param
@@ -1031,6 +1069,22 @@ export default function App() {
                   </div>
                 ))}
               </div>
+            ) : photosError && filteredPhotos.length === 0 ? (
+              <div className="animate-fade-up rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/20 py-14 px-6 text-center space-y-4">
+                <p className="font-display text-xl font-bold text-rose-900 dark:text-rose-200">
+                  {photosError}
+                </p>
+                <p className="mx-auto max-w-md text-xs sm:text-sm text-rose-700 dark:text-rose-300/90">
+                  Twoje zdjęcia nie zostały usunięte — przeglądarka nie mogła ich teraz pobrać. Spróbuj ponownie.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void loadPhotos()}
+                  className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors"
+                >
+                  Odśwież galerię
+                </button>
+              </div>
             ) : filteredPhotos.length === 0 ? (
               <div className="animate-fade-up rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] py-20 px-6 text-center space-y-4">
                 <p className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
@@ -1040,7 +1094,7 @@ export default function App() {
                 </p>
                 <p className="mx-auto max-w-md text-sm text-slate-500 dark:text-slate-400">
                   {allPhotos.length === 0
-                    ? 'Usunęliśmy przykładowe zdjęcia. Zaloguj się i wrzuć swój pierwszy zrzut ekranu z OMSI 2 lub OpenOMSI.'
+                    ? 'Zaloguj się i wrzuć swój pierwszy zrzut ekranu z OMSI 2 lub OpenOMSI.'
                     : 'Zmień kryteria wyszukiwania albo dodaj pierwszy screen z tego pojazdu lub mapy.'}
                 </p>
                 <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
@@ -1397,7 +1451,15 @@ export default function App() {
           />
         )}
 
-        {route.view === 'photo' && !activePhoto && (
+        {route.view === 'photo' && !activePhoto && (photosLoading || directPhotoLoading) && (
+          <div className="py-12 space-y-4">
+            <div className="aspect-[16/9] max-h-[60vh] w-full rounded-xl img-skeleton" />
+            <div className="h-6 w-1/3 rounded img-skeleton" />
+            <div className="h-4 w-1/2 rounded img-skeleton" />
+          </div>
+        )}
+
+        {route.view === 'photo' && !activePhoto && !photosLoading && !directPhotoLoading && (
           <div className="py-16 text-center space-y-3">
             <h1 className="font-display text-xl font-semibold text-slate-900 dark:text-slate-100">
               Nie znaleziono zdjęcia

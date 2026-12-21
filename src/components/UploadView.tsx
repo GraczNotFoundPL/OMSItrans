@@ -67,6 +67,7 @@ export function UploadView({
   const [tagsRaw, setTagsRaw] = useState('');
   const [description, setDescription] = useState('');
   const [watermarkEnabled, setWatermarkEnabled] = useState(true);
+  const [webpQuality, setWebpQuality] = useState<number>(0.85);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const rawFileRef = useRef<File | null>(null);
@@ -92,14 +93,14 @@ export function UploadView({
     ? `© ${displayName || user?.displayName || 'Autor'} · OMSItrans`
     : undefined;
 
-  const compressWithOptions = async (file: File, enableWm: boolean) => {
+  const compressWithOptions = async (file: File, enableWm: boolean, quality: number) => {
     setErrorMsg('');
     setCompressing(true);
     try {
       const wm = enableWm
         ? `© ${displayName || user?.displayName || 'Autor'} · OMSItrans`
         : undefined;
-      const compressed = await compressScreenshot(file, { watermarkText: wm });
+      const compressed = await compressScreenshot(file, { watermarkText: wm, quality });
       setOriginalKb(Math.max(1, Math.round(file.size / 1024)));
       setBundle(compressed);
     } catch (err) {
@@ -111,13 +112,20 @@ export function UploadView({
 
   const handleFile = async (file: File) => {
     rawFileRef.current = file;
-    await compressWithOptions(file, watermarkEnabled);
+    await compressWithOptions(file, watermarkEnabled, webpQuality);
   };
 
   const handleToggleWatermark = (nextEnabled: boolean) => {
     setWatermarkEnabled(nextEnabled);
     if (rawFileRef.current) {
-      void compressWithOptions(rawFileRef.current, nextEnabled);
+      void compressWithOptions(rawFileRef.current, nextEnabled, webpQuality);
+    }
+  };
+
+  const handleChangeQuality = (nextQuality: number) => {
+    setWebpQuality(nextQuality);
+    if (rawFileRef.current) {
+      void compressWithOptions(rawFileRef.current, watermarkEnabled, nextQuality);
     }
   };
 
@@ -341,23 +349,60 @@ export function UploadView({
                 )}
               </div>
 
-              <label className="flex items-start gap-3 rounded-lg bg-slate-50 dark:bg-[#0B0D11] border border-slate-200/80 dark:border-slate-800 px-3.5 py-2.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={watermarkEnabled}
-                  onChange={(e) => handleToggleWatermark(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 accent-amber-600 shrink-0"
-                />
-                <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                  Dodaj dyskretny znak wodny autora na pełnym zdjęciu{' '}
-                  {watermarkText && (
-                    <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                      ({watermarkText})
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="rounded-lg bg-slate-50 dark:bg-[#0B0D11] border border-slate-200/80 dark:border-slate-800 px-3.5 py-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Jakość WebP (bez zmiany rozdzielczości)
                     </span>
-                  )}
-                  . Miniaturki w siatce pozostają bez podpisu.
-                </span>
-              </label>
+                    <span className="font-mono text-[11px] text-amber-700 dark:text-amber-400 tabular-nums">
+                      {Math.round(webpQuality * 100)}%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { value: 0.92, label: 'Wysoka', hint: '92%' },
+                      { value: 0.85, label: 'Zalecana', hint: '85%' },
+                      { value: 0.75, label: 'Oszczędna', hint: '75%' },
+                    ].map((opt) => {
+                      const active = webpQuality === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => handleChangeQuality(opt.value)}
+                          disabled={compressing}
+                          className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors border min-h-[36px] ${
+                            active
+                              ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#13161C] text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          {opt.label} ({opt.hint})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex items-start gap-3 rounded-lg bg-slate-50 dark:bg-[#0B0D11] border border-slate-200/80 dark:border-slate-800 px-3.5 py-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={watermarkEnabled}
+                    onChange={(e) => handleToggleWatermark(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 accent-amber-600 shrink-0"
+                  />
+                  <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                    Dodaj dyskretny znak wodny autora na pełnym zdjęciu{' '}
+                    {watermarkText && (
+                      <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        ({watermarkText})
+                      </span>
+                    )}
+                    . Miniaturki w siatce pozostają bez podpisu.
+                  </span>
+                </label>
+              </div>
             </div>
           ) : (
             <div className="space-y-3">

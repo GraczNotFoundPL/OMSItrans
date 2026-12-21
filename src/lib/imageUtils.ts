@@ -131,9 +131,13 @@ function renderToBlob(
 
 async function encodeNativeResolutionWebP(
   img: HTMLImageElement,
+  targetQuality: number,
   watermarkText?: string
 ): Promise<{ blob: Blob; width: number; height: number; mimeType: string }> {
-  const qualitySteps = [0.88, 0.82, 0.76, 0.7];
+  const clamped = Math.max(0.55, Math.min(0.95, targetQuality));
+  const qualitySteps = Array.from(
+    new Set([clamped, Math.min(clamped, 0.85), Math.min(clamped, 0.78), 0.7])
+  ).sort((a, b) => b - a);
   let last: { blob: Blob; width: number; height: number; mimeType: string } | null = null;
 
   // Never alter resolution (e.g. 1920x1080 remains 1920x1080)
@@ -153,6 +157,7 @@ async function encodeNativeResolutionWebP(
 
 export interface CompressOptions {
   watermarkText?: string;
+  quality?: number;
 }
 
 export async function compressScreenshot(
@@ -166,16 +171,20 @@ export async function compressScreenshot(
     throw new Error('Plik jest zbyt duży (maksymalnie 25 MB przed konwersją).');
   }
 
+  const targetQuality = options?.quality ?? 0.85;
   const img = await loadImage(file);
   const full =
-    !options?.watermarkText && file.type === 'image/webp' && file.size <= CLOUDINARY_MAX_BYTES
+    !options?.watermarkText &&
+    file.type === 'image/webp' &&
+    targetQuality >= 0.9 &&
+    file.size <= CLOUDINARY_MAX_BYTES
       ? {
           blob: file,
           width: img.naturalWidth,
           height: img.naturalHeight,
           mimeType: 'image/webp',
         }
-      : await encodeNativeResolutionWebP(img, options?.watermarkText);
+      : await encodeNativeResolutionWebP(img, targetQuality, options?.watermarkText);
 
   const thumb = await renderToBlob(img, 640, 0.78);
   const previewUrl = URL.createObjectURL(full.blob);

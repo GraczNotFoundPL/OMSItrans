@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Copy,
   CornerDownRight,
+  Flag,
   Maximize2,
   Pencil,
   Send,
@@ -23,6 +24,7 @@ import {
   fetchFullPhotoUrl,
   fetchUserRating,
   submitPhotoRating,
+  submitReport,
   subscribePhotoComments,
   updatePhotoMetadata,
 } from '../lib/firestoreApi';
@@ -37,6 +39,9 @@ import {
   CATEGORY_LABELS,
   CommentRecord,
   PhotoRecord,
+  REPORT_REASON_LABELS,
+  ReportReason,
+  ReportTargetType,
   SimulatorVersion,
   VehicleCategory,
 } from '../types';
@@ -102,6 +107,15 @@ export function PhotoDetailView({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [copiedMode, setCopiedMode] = useState<'link' | 'discord' | null>(null);
+  const [reportTarget, setReportTarget] = useState<{
+    targetType: ReportTargetType;
+    targetId: string;
+    targetAuthorName: string;
+    commentText?: string;
+  } | null>(null);
+  const [reportReason, setReportReason] = useState<ReportReason>('spam');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
   const commentInputRef = useRef<HTMLTextAreaElement>(null);
 
   const vehicleKey = useMemo(() => getVehicleKey(photo), [photo]);
@@ -389,6 +403,51 @@ export function PhotoDetailView({
       );
     } catch {
       onNotify('Nie udało się skopiować do schowka.', 'error');
+    }
+  };
+
+  const openReport = (target: {
+    targetType: ReportTargetType;
+    targetId: string;
+    targetAuthorName: string;
+    commentText?: string;
+  }) => {
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    setReportTarget(target);
+    setReportReason('spam');
+    setReportDetails('');
+  };
+
+  const handleSubmitReport = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!user || !reportTarget) return;
+    setReportBusy(true);
+    try {
+      await submitReport(user, displayName, {
+        targetType: reportTarget.targetType,
+        targetId: reportTarget.targetId,
+        photoId: photo.id,
+        photoTitle: `${photo.vehicleModel}${photo.fleetNumber ? ` #${photo.fleetNumber}` : ''}`,
+        commentText: reportTarget.commentText,
+        targetAuthorName: reportTarget.targetAuthorName,
+        reason: reportReason,
+        details: reportDetails,
+      });
+      setReportTarget(null);
+      setReportDetails('');
+      onNotify('Zgłoszenie zostało wysłane do moderacji.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('EMAIL_NOT_VERIFIED')) {
+        onNotify('Potwierdź swój e-mail, aby wysyłać zgłoszenia.', 'error');
+      } else {
+        onNotify('Nie udało się wysłać zgłoszenia. Spróbuj ponownie.', 'error');
+      }
+    } finally {
+      setReportBusy(false);
     }
   };
 
@@ -899,6 +958,23 @@ export function PhotoDetailView({
                               <CornerDownRight className="h-3 w-3" aria-hidden="true" />
                               Odpowiedz
                             </button>
+                            {(!user || root.authorId !== user.uid) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openReport({
+                                    targetType: 'comment',
+                                    targetId: root.id,
+                                    targetAuthorName: root.authorName,
+                                    commentText: root.text,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 py-1 min-h-[32px]"
+                              >
+                                <Flag className="h-3 w-3" aria-hidden="true" />
+                                Zgłoś
+                              </button>
+                            )}
                           </div>
                         </div>
                         {canDeleteRoot && (
@@ -953,14 +1029,33 @@ export function PhotoDetailView({
                                   <p className="mt-1 text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words">
                                     {reply.text}
                                   </p>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleStartReply(reply)}
-                                    className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-amber-700 dark:text-slate-400 dark:hover:text-amber-400 py-1 min-h-[32px]"
-                                  >
-                                    <CornerDownRight className="h-3 w-3" aria-hidden="true" />
-                                    Odpowiedz
-                                  </button>
+                                  <div className="mt-1 flex items-center gap-3">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleStartReply(reply)}
+                                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-amber-700 dark:text-slate-400 dark:hover:text-amber-400 py-1 min-h-[32px]"
+                                    >
+                                      <CornerDownRight className="h-3 w-3" aria-hidden="true" />
+                                      Odpowiedz
+                                    </button>
+                                    {(!user || reply.authorId !== user.uid) && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          openReport({
+                                            targetType: 'comment',
+                                            targetId: reply.id,
+                                            targetAuthorName: reply.authorName,
+                                            commentText: reply.text,
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 py-1 min-h-[32px]"
+                                      >
+                                        <Flag className="h-3 w-3" aria-hidden="true" />
+                                        Zgłoś
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
                                 {canDeleteReply && (
                                   <button
@@ -1083,6 +1178,21 @@ export function PhotoDetailView({
               )}
               {copiedMode === 'discord' ? 'Skopiowano' : 'Kopiuj na Discord'}
             </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                openReport({
+                  targetType: 'photo',
+                  targetId: photo.id,
+                  targetAuthorName: photo.authorName,
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-500 hover:text-rose-700 hover:border-rose-300 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:border-rose-900/60 transition-colors min-h-[38px]"
+            >
+              <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+              Zgłoś
+            </button>
           </div>
         </aside>
       </div>
@@ -1149,6 +1259,98 @@ export function PhotoDetailView({
             onClick={(e) => e.stopPropagation()}
             className="animate-stage-in max-h-full max-w-full object-contain select-none"
           />
+        </div>
+      )}
+      {/* Report Modal */}
+      {reportTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Zgłoś treść do moderacji"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !reportBusy && setReportTarget(null)}
+        >
+          <form
+            onSubmit={handleSubmitReport}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] p-5 sm:p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+                  {reportTarget.targetType === 'photo' ? 'Zgłoś zdjęcie' : 'Zgłoś komentarz'}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Autor: {reportTarget.targetAuthorName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReportTarget(null)}
+                aria-label="Zamknij"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {reportTarget.commentText && (
+              <blockquote className="rounded-lg bg-slate-50 dark:bg-[#0B0D11] border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs text-slate-600 dark:text-slate-300 line-clamp-3">
+                „{reportTarget.commentText}”
+              </blockquote>
+            )}
+
+            <label className="block">
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                Powód zgłoszenia
+              </span>
+              <select
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value as ReportReason)}
+                className="mt-1.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0D11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              >
+                {(Object.entries(REPORT_REASON_LABELS) as [ReportReason, string][]).map(
+                  ([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  )
+                )}
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                Dodatkowy opis (opcjonalnie)
+              </span>
+              <textarea
+                value={reportDetails}
+                onChange={(e) => setReportDetails(e.target.value)}
+                maxLength={500}
+                rows={3}
+                placeholder="Opisz krótko, co jest nie tak…"
+                className="mt-1.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0D11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              />
+            </label>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setReportTarget(null)}
+                disabled={reportBusy}
+                className="px-4 py-2 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                Anuluj
+              </button>
+              <button
+                type="submit"
+                disabled={reportBusy}
+                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {reportBusy ? 'Wysyłanie…' : 'Wyślij zgłoszenie'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

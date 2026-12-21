@@ -24,6 +24,10 @@ import {
   CommentRecord,
   NotificationRecord,
   PhotoRecord,
+  ReportReason,
+  ReportRecord,
+  ReportStatus,
+  ReportTargetType,
   SimulatorVersion,
   UserProfile,
   VehicleCategory,
@@ -34,6 +38,7 @@ const PHOTOS_COL = 'photos';
 const PHOTO_BLOBS_COL = 'photoBlobs';
 const USERS_COL = 'users';
 const ADMINS_COL = 'admins';
+const REPORTS_COL = 'reports';
 
 const fullImageCache = new Map<string, string>();
 
@@ -86,7 +91,7 @@ export async function fetchAllUsers(maxItems = 100): Promise<UserProfile[]> {
 export async function fetchAdminEntries(maxItems = 50): Promise<AdminEntry[]> {
   const path = ADMINS_COL;
   try {
-    const q = query(collection(db, ADMINS_COL), limit(maxItems));
+    const q = query(collection(db, ADMINS_COL), limit(Math.min(maxItems, 100)));
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as AdminEntry);
   } catch (error) {
@@ -244,11 +249,26 @@ export async function updateUserProfile(
 export async function fetchCommunityPhotos(maxItems = 80): Promise<PhotoRecord[]> {
   const path = PHOTOS_COL;
   try {
-    const q = query(collection(db, PHOTOS_COL), orderBy('createdAt', 'desc'), limit(maxItems));
+    const q = query(
+      collection(db, PHOTOS_COL),
+      orderBy('createdAt', 'desc'),
+      limit(Math.min(maxItems, 100))
+    );
     const snap = await getDocs(q);
     return snap.docs.map((d) => ({ ...(d.data() as PhotoRecord), id: d.id }));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchPhotoById(photoId: string): Promise<PhotoRecord | null> {
+  if (!photoId) return null;
+  const path = `${PHOTOS_COL}/${photoId}`;
+  try {
+    const snap = await getDoc(doc(db, PHOTOS_COL, photoId));
+    return snap.exists() ? ({ ...(snap.data() as PhotoRecord), id: snap.id }) : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
   }
 }
 
@@ -686,6 +706,95 @@ export async function deleteNotification(uid: string, notificationId: string): P
   const path = `${USERS_COL}/${uid}/notifications/${notificationId}`;
   try {
     await deleteDoc(doc(db, USERS_COL, uid, 'notifications', notificationId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export interface SubmitReportInput {
+  targetType: ReportTargetType;
+  targetId: string;
+  photoId: string;
+  photoTitle: string;
+  commentText?: string;
+  targetAuthorName: string;
+  reason: ReportReason;
+  details: string;
+}
+
+export async function submitReport(
+  user: User,
+  reporterName: string,
+  input: SubmitReportInput
+): Promise<ReportRecord> {
+  if (!user.emailVerified) {
+    await user.reload().catch(() => {});
+    if (!user.emailVerified) {
+      throw new Error('EMAIL_NOT_VERIFIED: Potwierdź e-mail, aby wysłać zgłoszenie.');
+    }
+  }
+  await user.getIdToken(false).catch(() => {});
+
+  const reportId = makeSafeId('rpt');
+  const payload: ReportRecord = {
+    id: reportId,
+    targetType: input.targetType,
+    targetId: input.targetId,
+    photoId: input.photoId,
+    photoTitle: clampText(input.photoTitle || 'Zdjęcie', FIELD_LIMITS.photoTitle),
+    targetAuthorName: clampText(input.targetAuthorName || 'Użytkownik', FIELD_LIMITS.displayName),
+    reason: input.reason,
+    details: clampText(input.details, 500),
+    reporterId: user.uid,
+    reporterName: clampText(reporterName || user.displayName || 'Użytkownik', FIELD_LIMITS.displayName),
+    status: 'open',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (input.targetType === 'comment' && input.commentText) {
+    payload.commentText = clampText(input.commentText, 300);
+  }
+
+  const path = `${REPORTS_COL}/${reportId}`;
+  try {
+    await setDoc(doc(db, REPORTS_COL, reportId), payload);
+    return { ...payload, createdAt: new Date(), updatedAt: new Date() };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchReports(maxItems = 80): Promise<ReportRecord[]> {
+  const path = REPORTS_COL;
+  try {
+    const q = query(
+      collection(db, REPORTS_COL),
+      orderBy('createdAt', 'desc'),
+      limit(Math.min(maxItems, 100))
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ ...(d.data() as ReportRecord), id: d.id }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function updateReportStatus(reportId: string, status: ReportStatus): Promise<void> {
+  const path = `${REPORTS_COL}/${reportId}`;
+  try {
+    await updateDoc(doc(db, REPORTS_COL, reportId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteReport(reportId: string): Promise<void> {
+  const path = `${REPORTS_COL}/${reportId}`;
+  try {
+    await deleteDoc(doc(db, REPORTS_COL, reportId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

@@ -10,6 +10,34 @@ export type SimulatorVersion = 'OMSI 2' | 'OpenOMSI';
 
 export type NotificationType = 'comment' | 'rating' | 'reply';
 
+export type ReportTargetType = 'photo' | 'comment';
+export type ReportReason = 'spam' | 'copyright' | 'wrong_info' | 'other';
+export type ReportStatus = 'open' | 'resolved' | 'dismissed';
+
+export interface ReportRecord {
+  id: string;
+  targetType: ReportTargetType;
+  targetId: string;
+  photoId: string;
+  photoTitle: string;
+  commentText?: string;
+  targetAuthorName: string;
+  reason: ReportReason;
+  details: string;
+  reporterId: string;
+  reporterName: string;
+  status: ReportStatus;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export const REPORT_REASON_LABELS: Record<ReportReason, string> = {
+  spam: 'Niewłaściwa treść / spam',
+  copyright: 'Naruszenie praw autorskich',
+  wrong_info: 'Błędne dane pojazdu lub mapy',
+  other: 'Inny powód',
+};
+
 export type AppView =
   | 'gallery'
   | 'vehicles'
