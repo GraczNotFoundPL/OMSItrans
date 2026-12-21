@@ -211,12 +211,13 @@ export default function App() {
     try {
       const items = await fetchCommunityPhotos(80);
       setCommunityPhotos(items);
-    } catch {
-      setCommunityPhotos([]);
+    } catch (err) {
+      console.error('Load photos error:', err);
+      notify('Nie udało się pobrać listy zdjęć z bazy. Odśwież stronę za chwilę.', 'error');
     } finally {
       setPhotosLoading(false);
     }
-  }, []);
+  }, [notify]);
 
   useEffect(() => {
     void loadPhotos();

@@ -16,6 +16,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { uploadBlobToCloudinary } from './cloudinary';
 import { CompressedImageBundle } from './imageUtils';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
@@ -291,19 +292,18 @@ export async function uploadScreenshotAndCreateDoc(
   let width = 1280;
   let height = 720;
   let fileSizeKb = 0;
-  let fullDataUrlToStore: string | null = null;
 
   if (input.bundle) {
-    if (input.bundle.thumbDataUrl.length > 89000 || input.bundle.fullDataUrl.length > 745000) {
-      throw new Error('IMAGE_TOO_LARGE: Obraz jest zbyt duży po kompresji. Użyj innego pliku lub zakładki Link HTTPS.');
-    }
-    // Lightweight thumbnail embedded in photos/{photoId} for instant gallery grid loads
-    imageUrl = input.bundle.thumbDataUrl;
-    thumbUrl = input.bundle.thumbDataUrl;
-    fullDataUrlToStore = input.bundle.fullDataUrl;
-    width = input.bundle.width;
-    height = input.bundle.height;
-    fileSizeKb = input.bundle.fileSizeKb;
+    const ext = input.bundle.mimeType.includes('webp') ? 'webp' : 'jpg';
+    const [fullUploaded, thumbUploaded] = await Promise.all([
+      uploadBlobToCloudinary(input.bundle.fullBlob, `${photoId}.${ext}`, 'omsitrans/photos'),
+      uploadBlobToCloudinary(input.bundle.thumbBlob, `${photoId}_thumb.webp`, 'omsitrans/thumbs'),
+    ]);
+    imageUrl = fullUploaded.secureUrl;
+    thumbUrl = thumbUploaded.secureUrl;
+    width = input.bundle.width || fullUploaded.width;
+    height = input.bundle.height || fullUploaded.height;
+    fileSizeKb = Math.max(1, Math.round(fullUploaded.bytes / 1024));
   }
 
   const record: PhotoRecord = {
@@ -340,22 +340,11 @@ export async function uploadScreenshotAndCreateDoc(
   try {
     const batch = writeBatch(db);
     batch.set(doc(db, PHOTOS_COL, photoId), record);
-    if (fullDataUrlToStore) {
-      batch.set(doc(db, PHOTO_BLOBS_COL, photoId), {
-        id: photoId,
-        authorId: user.uid,
-        fullDataUrl: fullDataUrlToStore,
-        createdAt: serverTimestamp(),
-      });
-    }
     batch.update(doc(db, USERS_COL, user.uid), {
       photosCount: increment(1),
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
-    if (fullDataUrlToStore) {
-      fullImageCache.set(photoId, fullDataUrlToStore);
-    }
     return { ...record, createdAt: new Date(), updatedAt: new Date() };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);

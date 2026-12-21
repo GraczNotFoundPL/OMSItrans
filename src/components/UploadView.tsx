@@ -1,6 +1,7 @@
 import { User } from 'firebase/auth';
 import { Check, Link as LinkIcon, Upload } from 'lucide-react';
 import { ChangeEvent, DragEvent, FormEvent, useEffect, useRef, useState } from 'react';
+import { isCloudinaryConfigured } from '../lib/cloudinary';
 import { uploadScreenshotAndCreateDoc } from '../lib/firestoreApi';
 import { CompressedImageBundle, compressScreenshot } from '../lib/imageUtils';
 import { FIELD_LIMITS, isValidImageUrl } from '../lib/validation';
@@ -41,6 +42,7 @@ export function UploadView({
   onUploaded,
   onNotify,
 }: UploadViewProps) {
+  const cloudinaryReady = isCloudinaryConfigured();
   const [sourceMode, setSourceMode] = useState<'file' | 'url'>('file');
   const [bundle, setBundle] = useState<CompressedImageBundle | null>(null);
   const [originalKb, setOriginalKb] = useState<number>(0);
@@ -180,9 +182,13 @@ export function UploadView({
         setErrorMsg(
           'Twój adres e-mail nie jest jeszcze zweryfikowany. Kliknij link aktywacyjny w mailu, a potem naciśnij „Sprawdź ponownie” na pasku u góry strony.'
         );
-      } else if (raw.startsWith('IMAGE_TOO_LARGE:')) {
+      } else if (raw.startsWith('CLOUDINARY_NOT_CONFIGURED:')) {
         setErrorMsg(
-          'Nie udało się wystarczająco skompresować tego pliku. Spróbuj zapisać zrzut w mniejszej rozdzielczości lub użyj zakładki „Link HTTPS”.'
+          'Cloudinary nie jest jeszcze podpięty. Podaj Cloud name i Upload preset, aby włączyć bezpośredni upload WebP, albo użyj zakładki „Link HTTPS”.'
+        );
+      } else if (raw.startsWith('CLOUDINARY_ERROR:')) {
+        setErrorMsg(
+          `Cloudinary odrzucił plik (${raw.replace('CLOUDINARY_ERROR:', '').trim()}). Spróbuj ponownie albo użyj zakładki „Link HTTPS”.`
         );
       } else if (raw.includes('permission-denied') || raw.includes('PERMISSION_DENIED')) {
         setErrorMsg(
@@ -223,7 +229,7 @@ export function UploadView({
           Nowy zrzut ekranu
         </h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Przesyłane pliki są automatycznie kompresowane do WebP z osobną miniaturką i zapisywane bezpośrednio w bazie galerii.
+          Pliki są konwertowane do WebP bez zmiany rozdzielczości (np. 1920×1080 zostaje 1920×1080) i zapisywane w Cloudinary z osobną miniaturką.
         </p>
       </div>
 
@@ -259,6 +265,11 @@ export function UploadView({
 
           {sourceMode === 'file' ? (
             <div className="space-y-4">
+              {!cloudinaryReady && (
+                <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                  Bezpośredni upload do Cloudinary czeka na konfigurację (<span className="font-mono">cloudName</span> i unsigned <span className="font-mono">uploadPreset</span>). Podgląd i konwersja WebP działają lokalnie — aby od razu opublikować, użyj tymczasowo zakładki „Link HTTPS”.
+                </div>
+              )}
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -289,7 +300,7 @@ export function UploadView({
                     <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
                       <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-sans font-medium">
                         <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                        Skompresowano do WebP
+                        Gotowe jako WebP (pełna rozdzielczość)
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>
@@ -313,11 +324,11 @@ export function UploadView({
                     <Upload className="h-8 w-8 mx-auto text-slate-400" aria-hidden="true" />
                     <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
                       {compressing
-                        ? 'Optymalizowanie obrazu…'
+                        ? 'Konwertowanie do WebP…'
                         : 'Przeciągnij screen PNG/JPG/WebP tutaj lub wybierz z dysku'}
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Maks. 1280 px WebP + szybka miniatura 520 px — zapis w bazie galerii bez zewnętrznego hostingu.
+                      Oryginalna rozdzielczość bez zmniejszania (WebP) + szybka miniatura 640 px do siatki.
                     </p>
                     <button
                       type="button"

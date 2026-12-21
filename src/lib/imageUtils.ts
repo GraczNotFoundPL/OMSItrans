@@ -1,15 +1,17 @@
 export interface CompressedImageBundle {
   fullBlob: Blob;
   thumbBlob: Blob;
-  fullDataUrl: string;
-  thumbDataUrl: string;
   previewUrl: string;
   width: number;
   height: number;
+  originalWidth: number;
+  originalHeight: number;
   fileSizeKb: number;
   thumbSizeKb: number;
   mimeType: string;
 }
+
+const CLOUDINARY_MAX_BYTES = 9.5 * 1024 * 1024; // stay safely under Cloudinary free tier 10 MB upload cap
 
 function loadImage(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -27,18 +29,6 @@ function loadImage(file: File): Promise<HTMLImageElement> {
   });
 }
 
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') resolve(reader.result);
-      else reject(new Error('Nie udało się zakodować obrazu.'));
-    };
-    reader.onerror = () => reject(new Error('Błąd odczytu skompresowanego obrazu.'));
-    reader.readAsDataURL(blob);
-  });
-}
-
 function drawDiscreetWatermark(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -48,8 +38,8 @@ function drawDiscreetWatermark(
   const clean = text.trim();
   if (!clean) return;
 
-  const fontSize = Math.max(12, Math.min(20, Math.round(width * 0.0135)));
-  const margin = Math.max(12, Math.round(width * 0.018));
+  const fontSize = Math.max(13, Math.min(44, Math.round(width * 0.0125)));
+  const margin = Math.max(12, Math.round(width * 0.016));
   const padX = Math.round(fontSize * 0.65);
   const padY = Math.round(fontSize * 0.38);
 
@@ -61,7 +51,7 @@ function drawDiscreetWatermark(
   const boxHeight = fontSize + padY * 2;
   const x = width - boxWidth - margin;
   const y = height - boxHeight - margin;
-  const radius = Math.min(8, Math.round(boxHeight * 0.35));
+  const radius = Math.min(10, Math.round(boxHeight * 0.35));
 
   ctx.fillStyle = 'rgba(11, 13, 17, 0.44)';
   ctx.beginPath();
@@ -84,11 +74,12 @@ function drawDiscreetWatermark(
 
 function renderToBlob(
   img: HTMLImageElement,
-  maxWidth: number,
+  maxWidth: number | null,
   quality: number,
   watermarkText?: string
 ): Promise<{ blob: Blob; width: number; height: number; mimeType: string }> {
-  const ratio = img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
+  const ratio =
+    maxWidth !== null && img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
   const width = Math.max(1, Math.round(img.naturalWidth * ratio));
   const height = Math.max(1, Math.round(img.naturalHeight * ratio));
 
@@ -117,7 +108,7 @@ function renderToBlob(
           canvas.toBlob(
             (fallbackBlob) => {
               if (!fallbackBlob) {
-                reject(new Error('Kompresja obrazu nie powiodła się.'));
+                reject(new Error('Konwersja obrazu do WebP nie powiodła się.'));
                 return;
               }
               resolve({
@@ -138,29 +129,24 @@ function renderToBlob(
   });
 }
 
-async function renderCapped(
+async function encodeNativeResolutionWebP(
   img: HTMLImageElement,
-  widthSteps: number[],
-  qualitySteps: number[],
-  maxDataUrlLength: number,
   watermarkText?: string
-): Promise<{ blob: Blob; dataUrl: string; width: number; height: number; mimeType: string }> {
-  let last: { blob: Blob; dataUrl: string; width: number; height: number; mimeType: string } | null =
-    null;
+): Promise<{ blob: Blob; width: number; height: number; mimeType: string }> {
+  const qualitySteps = [0.88, 0.82, 0.76, 0.7];
+  let last: { blob: Blob; width: number; height: number; mimeType: string } | null = null;
 
-  for (const w of widthSteps) {
-    for (const q of qualitySteps) {
-      const rendered = await renderToBlob(img, w, q, watermarkText);
-      const dataUrl = await blobToDataUrl(rendered.blob);
-      last = { ...rendered, dataUrl };
-      if (dataUrl.length <= maxDataUrlLength) {
-        return last;
-      }
+  // Never alter resolution (e.g. 1920x1080 remains 1920x1080)
+  for (const q of qualitySteps) {
+    const rendered = await renderToBlob(img, null, q, watermarkText);
+    last = rendered;
+    if (rendered.blob.size <= CLOUDINARY_MAX_BYTES) {
+      return rendered;
     }
   }
 
   if (!last) {
-    throw new Error('Kompresja obrazu nie powiodła się.');
+    throw new Error('Konwersja obrazu do WebP nie powiodła się.');
   }
   return last;
 }
@@ -176,35 +162,32 @@ export async function compressScreenshot(
   if (!file.type.startsWith('image/')) {
     throw new Error('Wybierz plik graficzny (PNG, JPG lub WebP).');
   }
-  if (file.size > 20 * 1024 * 1024) {
-    throw new Error('Plik jest zbyt duży (maksymalnie 20 MB przed kompresją).');
+  if (file.size > 25 * 1024 * 1024) {
+    throw new Error('Plik jest zbyt duży (maksymalnie 25 MB przed konwersją).');
   }
 
   const img = await loadImage(file);
-  // Fit cleanly inside Firestore's free-tier 1 MiB document limit (no Storage upgrade required)
-  const full = await renderCapped(
-    img,
-    [1280, 1120, 960, 800],
-    [0.8, 0.72, 0.62, 0.52, 0.42],
-    720000,
-    options?.watermarkText
-  );
-  const thumb = await renderCapped(
-    img,
-    [520, 440, 360],
-    [0.68, 0.58, 0.48, 0.38],
-    85000
-  );
+  const full =
+    !options?.watermarkText && file.type === 'image/webp' && file.size <= CLOUDINARY_MAX_BYTES
+      ? {
+          blob: file,
+          width: img.naturalWidth,
+          height: img.naturalHeight,
+          mimeType: 'image/webp',
+        }
+      : await encodeNativeResolutionWebP(img, options?.watermarkText);
+
+  const thumb = await renderToBlob(img, 640, 0.78);
   const previewUrl = URL.createObjectURL(full.blob);
 
   return {
     fullBlob: full.blob,
     thumbBlob: thumb.blob,
-    fullDataUrl: full.dataUrl,
-    thumbDataUrl: thumb.dataUrl,
     previewUrl,
     width: full.width,
     height: full.height,
+    originalWidth: img.naturalWidth,
+    originalHeight: img.naturalHeight,
     fileSizeKb: Math.max(1, Math.round(full.blob.size / 1024)),
     thumbSizeKb: Math.max(1, Math.round(thumb.blob.size / 1024)),
     mimeType: full.mimeType,
