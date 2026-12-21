@@ -52,7 +52,7 @@
     },
     "Photo": {
       "title": "Photo",
-      "description": "Zrzut ekranu z OMSI 2 / OpenOMSI wraz z metadanymi taborowymi w stylu phototrans.eu.",
+      "description": "Zrzut ekranu z OMSI 2 / OpenOMSI wraz z metadanymi taborowymi.",
       "type": "object",
       "properties": {
         "id": {

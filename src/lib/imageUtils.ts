@@ -202,3 +202,54 @@ export async function compressScreenshot(
     mimeType: full.mimeType,
   };
 }
+
+export async function compressAvatar(file: File): Promise<Blob> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Wybierz plik graficzny (PNG, JPG lub WebP).');
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Plik jest zbyt duży (maksymalnie 15 MB).');
+  }
+
+  const img = await loadImage(file);
+  const size = 256;
+  const side = Math.min(img.naturalWidth, img.naturalHeight);
+  const sx = Math.max(0, Math.floor((img.naturalWidth - side) / 2));
+  const sy = Math.max(0, Math.floor((img.naturalHeight - side) / 2));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Brak wsparcia Canvas 2D w przeglądarce.');
+  }
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (blob) {
+          resolve(blob);
+        } else {
+          canvas.toBlob(
+            (fallback) => {
+              if (!fallback) {
+                reject(new Error('Nie udało się przetworzyć zdjęcia profilowego.'));
+                return;
+              }
+              resolve(fallback);
+            },
+            'image/jpeg',
+            0.86
+          );
+        }
+      },
+      'image/webp',
+      0.86
+    );
+  });
+}

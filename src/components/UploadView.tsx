@@ -431,10 +431,10 @@ export function UploadView({
           )}
         </div>
 
-        {/* Phototrans-style metadata fields */}
+        {/* Vehicle and location metadata fields */}
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] p-5 space-y-5">
           <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-            Opis taboru i miejsca (w stylu phototrans.eu)
+            Opis taboru i miejsca
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

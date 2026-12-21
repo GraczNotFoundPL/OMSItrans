@@ -525,7 +525,7 @@ export function PhotoDetailView({
         </div>
       </div>
 
-      {/* Main photograph frame (phototrans.eu spirit, modernized) */}
+      {/* Main photograph frame */}
       <figure className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-[#0F1218]">
         <div className="relative group">
           <button
@@ -555,7 +555,7 @@ export function PhotoDetailView({
         </div>
       </figure>
 
-      {/* Two-column layout: phototrans-style technical sheet + description & comments */}
+      {/* Two-column layout: technical sheet + description & comments */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-7 space-y-6">
           <div className="border-b border-slate-200 dark:border-slate-800 pb-5">
@@ -1080,7 +1080,7 @@ export function PhotoDetailView({
           </section>
         </div>
 
-        {/* Right column: Phototrans.eu metadata table */}
+        {/* Right column: Technical metadata table */}
         <aside className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
             <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">

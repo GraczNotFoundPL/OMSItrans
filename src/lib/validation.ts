@@ -64,6 +64,29 @@ export function formatAverageRating(sum: number, count: number): string {
   return (sum / count).toFixed(2).replace('.', ',');
 }
 
+function toSafeDate(value: unknown): Date | null {
+  if (!value) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+  if (typeof value === 'object') {
+    const candidate = value as { toDate?: () => Date; seconds?: unknown };
+    if (typeof candidate.toDate === 'function') {
+      try {
+        const d = candidate.toDate();
+        return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
+      } catch {
+        return null;
+      }
+    }
+    if (typeof candidate.seconds === 'number') {
+      const d = new Date(candidate.seconds * 1000);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+  }
+  return null;
+}
+
 export function formatPolishDate(value: unknown): string {
   if (!value) return '';
   if (typeof value === 'string') {
@@ -77,26 +100,21 @@ export function formatPolishDate(value: unknown): string {
     }
     return value;
   }
-  if (typeof value === 'object' && value !== null && 'toDate' in value) {
-    const fn = (value as { toDate?: () => Date }).toDate;
-    if (typeof fn === 'function') {
-      return fn().toLocaleDateString('pl-PL', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    }
-  }
-  return '';
+  const date = toSafeDate(value);
+  if (!date) return '';
+  return date.toLocaleDateString('pl-PL', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export function formatRelativeTime(value: unknown): string {
-  if (!value || typeof value !== 'object' || !('toDate' in value)) return 'teraz';
-  const fn = (value as { toDate?: () => Date }).toDate;
-  if (typeof fn !== 'function') return 'teraz';
-  const diffSec = Math.max(0, Math.floor((Date.now() - fn().getTime()) / 1000));
+  const date = toSafeDate(value);
+  if (!date) return 'teraz';
+  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
   if (diffSec < 60) return 'przed chwilą';
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin} min temu`;
@@ -104,5 +122,5 @@ export function formatRelativeTime(value: unknown): string {
   if (diffHr < 24) return `${diffHr} godz. temu`;
   const diffDay = Math.floor(diffHr / 24);
   if (diffDay < 7) return `${diffDay} dni temu`;
-  return fn().toLocaleDateString('pl-PL');
+  return date.toLocaleDateString('pl-PL');
 }

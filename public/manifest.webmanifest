@@ -1,7 +1,7 @@
 {
   "name": "OMSItrans — Galeria OMSI 2 i OpenOMSI",
   "short_name": "OMSItrans",
-  "description": "Polska galeria screenów i baza taboru OMSI 2 / OpenOMSI w stylu phototrans.eu.",
+  "description": "Polska galeria screenów i baza taboru OMSI 2 / OpenOMSI.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#0B0D11",

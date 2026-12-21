@@ -229,18 +229,23 @@ export async function updateUserProfile(
     bio: string;
     favoriteMap: string;
     favoriteVehicle: string;
+    photoURL?: string;
   }
 ): Promise<void> {
   const path = `${USERS_COL}/${uid}`;
   try {
-    await updateDoc(doc(db, USERS_COL, uid), {
+    const payload: Record<string, unknown> = {
       displayName: clampText(updates.displayName, FIELD_LIMITS.displayName) || 'Kierowca OMSI',
       city: clampText(updates.city, FIELD_LIMITS.city),
       bio: clampText(updates.bio, FIELD_LIMITS.bio),
       favoriteMap: clampText(updates.favoriteMap, FIELD_LIMITS.favoriteMap),
       favoriteVehicle: clampText(updates.favoriteVehicle, FIELD_LIMITS.favoriteVehicle),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (typeof updates.photoURL === 'string') {
+      payload.photoURL = clampText(updates.photoURL, 500);
+    }
+    await updateDoc(doc(db, USERS_COL, uid), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
