@@ -363,6 +363,98 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(reportId);
     }
 
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll([
+          'maintenanceEnabled',
+          'maintenanceTitle',
+          'maintenanceMessage',
+          'maintenanceUntil',
+          'updatedAt',
+          'updatedBy'
+        ]) &&
+        data.keys().hasOnly([
+          'maintenanceEnabled',
+          'maintenanceTitle',
+          'maintenanceMessage',
+          'maintenanceUntil',
+          'updatedAt',
+          'updatedBy'
+        ]) &&
+        data.maintenanceEnabled is bool &&
+        data.maintenanceTitle is string && data.maintenanceTitle.size() >= 1 && data.maintenanceTitle.size() <= 120 &&
+        data.maintenanceMessage is string && data.maintenanceMessage.size() <= 600 &&
+        data.maintenanceUntil is string && data.maintenanceUntil.size() <= 100 &&
+        data.updatedAt is timestamp &&
+        isValidId(data.updatedBy);
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll([
+          'id',
+          'title',
+          'body',
+          'tone',
+          'pinned',
+          'authorId',
+          'authorName',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'title',
+          'body',
+          'tone',
+          'pinned',
+          'authorId',
+          'authorName',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 1000 &&
+        data.tone in ['info', 'warning', 'success'] &&
+        data.pinned is bool &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Global site configuration (maintenance mode)
+    match /siteConfig/{docId} {
+      allow get: if docId == 'global';
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        docId == 'global' &&
+        isValidSiteConfig(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Homepage announcements published by admins
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId);
+      allow list: if request.query.limit != null && request.query.limit <= 30;
+      allow create: if isAdmin() &&
+        isValidId(announcementId) &&
+        isValidAnnouncement(incoming()) &&
+        incoming().id == announcementId &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(announcementId) &&
+        isValidAnnouncement(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
     // Public profiles (zero PII)
     match /users/{userId} {
       allow get: if isValidId(userId);

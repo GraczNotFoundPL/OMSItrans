@@ -3,14 +3,20 @@ import {
   CheckCircle2,
   ExternalLink,
   Flag,
+  Megaphone,
+  Pin,
+  PinOff,
   Search,
   Shield,
   ShieldOff,
   Trash2,
+  Wrench,
   XCircle,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  createAnnouncement,
+  deleteAnnouncement,
   deletePhotoComment,
   deletePhotoRecord,
   deleteReport,
@@ -19,40 +25,57 @@ import {
   fetchReports,
   grantAdminRole,
   revokeAdminRole,
+  saveSiteConfig,
+  toggleAnnouncementPin,
   updateReportStatus,
 } from '../lib/firestoreApi';
 import { formatAverageRating, formatPolishDate, formatRelativeTime } from '../lib/validation';
 import {
   AdminEntry,
+  AnnouncementRecord,
+  AnnouncementTone,
   CATEGORY_LABELS,
   PhotoRecord,
   REPORT_REASON_LABELS,
   ReportRecord,
   ReportStatus,
+  SiteConfig,
   UserProfile,
 } from '../types';
 import { FastImage } from './FastImage';
 
 interface AdminViewProps {
   user: User | null;
+  displayName: string;
   isAdmin: boolean;
   photos: PhotoRecord[];
+  siteConfig: SiteConfig;
+  announcements: AnnouncementRecord[];
   onSignIn: () => void;
   onOpenPhoto: (id: string) => void;
   onPhotoDeleted: (id: string) => void;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }
 
+const ANNOUNCEMENT_TONE_LABELS: Record<AnnouncementTone, string> = {
+  info: 'Informacja',
+  warning: 'Ważne / ostrzeżenie',
+  success: 'Nowość / aktualizacja',
+};
+
 export function AdminView({
   user,
+  displayName,
   isAdmin,
   photos,
+  siteConfig,
+  announcements,
   onSignIn,
   onOpenPhoto,
   onPhotoDeleted,
   onNotify,
 }: AdminViewProps) {
-  const [tab, setTab] = useState<'photos' | 'reports' | 'users'>('photos');
+  const [tab, setTab] = useState<'photos' | 'reports' | 'announcements' | 'users'>('photos');
   const [search, setSearch] = useState('');
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [adminEntries, setAdminEntries] = useState<AdminEntry[]>([]);
@@ -62,6 +85,31 @@ export function AdminView({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [busyReportId, setBusyReportId] = useState<string | null>(null);
+
+  const [maintenanceEnabled, setMaintenanceEnabled] = useState(siteConfig.maintenanceEnabled);
+  const [maintenanceTitle, setMaintenanceTitle] = useState(siteConfig.maintenanceTitle);
+  const [maintenanceMessage, setMaintenanceMessage] = useState(siteConfig.maintenanceMessage);
+  const [maintenanceUntil, setMaintenanceUntil] = useState(siteConfig.maintenanceUntil);
+  const [savingConfig, setSavingConfig] = useState(false);
+
+  const [annTitle, setAnnTitle] = useState('');
+  const [annBody, setAnnBody] = useState('');
+  const [annTone, setAnnTone] = useState<AnnouncementTone>('info');
+  const [annPinned, setAnnPinned] = useState(false);
+  const [creatingAnn, setCreatingAnn] = useState(false);
+  const [busyAnnId, setBusyAnnId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMaintenanceEnabled(siteConfig.maintenanceEnabled);
+    setMaintenanceTitle(siteConfig.maintenanceTitle);
+    setMaintenanceMessage(siteConfig.maintenanceMessage);
+    setMaintenanceUntil(siteConfig.maintenanceUntil);
+  }, [
+    siteConfig.maintenanceEnabled,
+    siteConfig.maintenanceTitle,
+    siteConfig.maintenanceMessage,
+    siteConfig.maintenanceUntil,
+  ]);
 
   useEffect(() => {
     if (!isAdmin || !user) return;
@@ -137,6 +185,15 @@ export function AdminView({
         .includes(q)
     );
   }, [reports, search]);
+
+  const filteredAnnouncements = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const sorted = [...announcements].sort((a, b) => Number(b.pinned) - Number(a.pinned));
+    if (!q) return sorted;
+    return sorted.filter((a) =>
+      [a.title, a.body, a.authorName].join(' ').toLowerCase().includes(q)
+    );
+  }, [announcements, search]);
 
   const totalComments = livePhotos.reduce((acc, p) => acc + p.commentsCount, 0);
   const totalRatings = livePhotos.reduce((acc, p) => acc + p.ratingCount, 0);
@@ -264,6 +321,79 @@ export function AdminView({
     }
   };
 
+  const handleSaveSiteConfig = async (overrideEnabled?: boolean) => {
+    const nextEnabled = overrideEnabled !== undefined ? overrideEnabled : maintenanceEnabled;
+    setSavingConfig(true);
+    try {
+      await saveSiteConfig(user, {
+        maintenanceEnabled: nextEnabled,
+        maintenanceTitle,
+        maintenanceMessage,
+        maintenanceUntil,
+      });
+      setMaintenanceEnabled(nextEnabled);
+      onNotify(
+        nextEnabled
+          ? 'Przerwa techniczna została włączona — strona jest zablokowana dla użytkowników.'
+          : 'Zapisano ustawienia serwisu — strona jest dostępna dla wszystkich.'
+      );
+    } catch {
+      onNotify('Nie udało się zapisać ustawień serwisu.', 'error');
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const handleCreateAnnouncement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!annTitle.trim() || !annBody.trim()) {
+      onNotify('Wpisz tytuł oraz treść ogłoszenia.', 'error');
+      return;
+    }
+    setCreatingAnn(true);
+    try {
+      await createAnnouncement(user, displayName, {
+        title: annTitle,
+        body: annBody,
+        tone: annTone,
+        pinned: annPinned,
+      });
+      setAnnTitle('');
+      setAnnBody('');
+      setAnnTone('info');
+      setAnnPinned(false);
+      onNotify('Ogłoszenie zostało opublikowane na stronie głównej.');
+    } catch {
+      onNotify('Nie udało się opublikować ogłoszenia.', 'error');
+    } finally {
+      setCreatingAnn(false);
+    }
+  };
+
+  const handleTogglePin = async (ann: AnnouncementRecord) => {
+    setBusyAnnId(ann.id);
+    try {
+      await toggleAnnouncementPin(ann.id, !ann.pinned);
+      onNotify(!ann.pinned ? 'Ogłoszenie przypięte na górze.' : 'Odpięto ogłoszenie.');
+    } catch {
+      onNotify('Nie udało się zmienić przypięcia.', 'error');
+    } finally {
+      setBusyAnnId(null);
+    }
+  };
+
+  const handleDeleteAnnouncement = async (annId: string) => {
+    setBusyAnnId(annId);
+    try {
+      await deleteAnnouncement(annId);
+      onNotify('Usunięto ogłoszenie.');
+    } catch {
+      onNotify('Nie udało się usunąć ogłoszenia.', 'error');
+    } finally {
+      setBusyAnnId(null);
+    }
+  };
+
   return (
     <div className="space-y-6 pb-10">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
@@ -340,6 +470,24 @@ export function AdminView({
           </button>
           <button
             type="button"
+            onClick={() => setTab('announcements')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+              tab === 'announcements'
+                ? 'bg-white dark:bg-[#1F2530] text-slate-900 dark:text-slate-100 shadow-sm'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <Megaphone className="h-3.5 w-3.5" aria-hidden="true" />
+            Ogłoszenia i serwis
+            {siteConfig.maintenanceEnabled && (
+              <span
+                className="h-2 w-2 rounded-full bg-amber-500 shrink-0"
+                title="Przerwa techniczna aktywna"
+              />
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() => setTab('users')}
             className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
               tab === 'users'
@@ -365,6 +513,8 @@ export function AdminView({
                 ? 'Szukaj zdjęcia lub autora…'
                 : tab === 'reports'
                 ? 'Szukaj zgłoszenia…'
+                : tab === 'announcements'
+                ? 'Szukaj ogłoszenia…'
                 : 'Szukaj użytkownika…'
             }
             className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] pl-9 pr-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
@@ -584,6 +734,319 @@ export function AdminView({
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Announcements & Maintenance mode management */}
+      {tab === 'announcements' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Maintenance mode panel */}
+          <section className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2 className="inline-flex items-center gap-2 font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                  <Wrench className="h-4 w-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                  Blokada strony / przerwa techniczna
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Po włączeniu wszyscy poza administratorami zobaczą komunikat serwisowy.
+                </p>
+              </div>
+              <span
+                className={`text-xs font-semibold whitespace-nowrap ${
+                  siteConfig.maintenanceEnabled
+                    ? 'text-amber-700 dark:text-amber-400'
+                    : 'text-emerald-700 dark:text-emerald-400'
+                }`}
+              >
+                {siteConfig.maintenanceEnabled ? 'Zablokowana' : 'Dostępna'}
+              </span>
+            </div>
+
+            <div className="space-y-3 pt-1">
+              <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={maintenanceEnabled}
+                  onChange={(e) => setMaintenanceEnabled(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 text-amber-600 focus:ring-amber-500"
+                />
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  Włącz tryb przerwy technicznej
+                </span>
+              </label>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="maintenance-title"
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+                >
+                  Tytuł komunikatu
+                </label>
+                <input
+                  id="maintenance-title"
+                  type="text"
+                  maxLength={120}
+                  value={maintenanceTitle}
+                  onChange={(e) => setMaintenanceTitle(e.target.value)}
+                  placeholder="Przerwa techniczna"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F7F8FA] dark:bg-[#0B0D11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="maintenance-message"
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+                >
+                  Treść dla użytkowników
+                </label>
+                <textarea
+                  id="maintenance-message"
+                  rows={3}
+                  maxLength={600}
+                  value={maintenanceMessage}
+                  onChange={(e) => setMaintenanceMessage(e.target.value)}
+                  placeholder="Trwają prace konserwacyjne nad OMSItrans. Wrócimy niebawem."
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F7F8FA] dark:bg-[#0B0D11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="maintenance-until"
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+                >
+                  Planowany powrót (opcjonalnie)
+                </label>
+                <input
+                  id="maintenance-until"
+                  type="text"
+                  maxLength={100}
+                  value={maintenanceUntil}
+                  onChange={(e) => setMaintenanceUntil(e.target.value)}
+                  placeholder="np. dzisiaj około 21:00"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F7F8FA] dark:bg-[#0B0D11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+              <button
+                type="button"
+                disabled={savingConfig}
+                onClick={() => void handleSaveSiteConfig()}
+                className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-slate-950 text-xs font-semibold transition-colors disabled:opacity-50"
+              >
+                {savingConfig ? 'Zapisywanie…' : 'Zapisz ustawienia serwisu'}
+              </button>
+              {siteConfig.maintenanceEnabled ? (
+                <button
+                  type="button"
+                  disabled={savingConfig}
+                  onClick={() => void handleSaveSiteConfig(false)}
+                  className="px-3.5 py-2 rounded-lg border border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-xs font-medium disabled:opacity-50"
+                >
+                  Odblokuj stronę
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={savingConfig}
+                  onClick={() => void handleSaveSiteConfig(true)}
+                  className="px-3.5 py-2 rounded-lg border border-amber-300 dark:border-amber-800/70 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 text-xs font-medium disabled:opacity-50"
+                >
+                  Zablokuj teraz
+                </button>
+              )}
+            </div>
+          </section>
+
+          {/* Homepage announcements panel */}
+          <section className="lg:col-span-7 space-y-5">
+            <form
+              onSubmit={(e) => void handleCreateAnnouncement(e)}
+              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] p-5 space-y-4"
+            >
+              <div className="space-y-1">
+                <h2 className="inline-flex items-center gap-2 font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                  <Megaphone className="h-4 w-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                  Nowe ogłoszenie na stronę główną
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Komunikat pojawi się nad galerią. Użytkownicy mogą go zamknąć lokalnie w swojej przeglądarce.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2 space-y-1">
+                  <label
+                    htmlFor="ann-title"
+                    className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+                  >
+                    Tytuł
+                  </label>
+                  <input
+                    id="ann-title"
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={annTitle}
+                    onChange={(e) => setAnnTitle(e.target.value)}
+                    placeholder="np. Nowa funkcja: zmiana zdjęcia profilowego"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F7F8FA] dark:bg-[#0B0D11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="ann-tone"
+                    className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+                  >
+                    Typ komunikatu
+                  </label>
+                  <select
+                    id="ann-tone"
+                    value={annTone}
+                    onChange={(e) => setAnnTone(e.target.value as AnnouncementTone)}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F7F8FA] dark:bg-[#0B0D11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  >
+                    {(Object.entries(ANNOUNCEMENT_TONE_LABELS) as [AnnouncementTone, string][]).map(
+                      ([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="ann-body"
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+                >
+                  Treść ogłoszenia
+                </label>
+                <textarea
+                  id="ann-body"
+                  rows={3}
+                  required
+                  maxLength={1000}
+                  value={annBody}
+                  onChange={(e) => setAnnBody(e.target.value)}
+                  placeholder="Napisz krótką wiadomość dla społeczności OMSItrans…"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F7F8FA] dark:bg-[#0B0D11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={annPinned}
+                    onChange={(e) => setAnnPinned(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 text-amber-600 focus:ring-amber-500"
+                  />
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Przypnij na górze
+                  </span>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={creatingAnn || !annTitle.trim() || !annBody.trim()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors disabled:opacity-50"
+                >
+                  <Megaphone className="h-3.5 w-3.5" aria-hidden="true" />
+                  {creatingAnn ? 'Publikowanie…' : 'Opublikuj ogłoszenie'}
+                </button>
+              </div>
+            </form>
+
+            <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C]">
+              <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Opublikowane ogłoszenia ({announcements.length})
+                </h3>
+              </div>
+
+              {filteredAnnouncements.length === 0 ? (
+                <div className="px-6 py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+                  Brak aktywnych ogłoszeń.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  {filteredAnnouncements.map((ann) => {
+                    const isBusy = busyAnnId === ann.id;
+                    const accentClass =
+                      ann.tone === 'warning'
+                        ? 'border-l-amber-500'
+                        : ann.tone === 'success'
+                        ? 'border-l-emerald-500'
+                        : 'border-l-sky-500';
+                    return (
+                      <div
+                        key={ann.id}
+                        className={`border-l-4 ${accentClass} p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3`}
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            <span className="font-medium text-slate-700 dark:text-slate-300">
+                              {ANNOUNCEMENT_TONE_LABELS[ann.tone]}
+                            </span>
+                            {ann.pinned && (
+                              <span className="ml-2 inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-medium">
+                                · <Pin className="h-3 w-3" aria-hidden="true" /> Przypięte
+                              </span>
+                            )}
+                            <span className="mx-1.5 text-slate-300 dark:text-slate-700">·</span>
+                            {ann.authorName}
+                            <span className="mx-1.5 text-slate-300 dark:text-slate-700">·</span>
+                            {formatRelativeTime(ann.createdAt)}
+                          </p>
+                          <p className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            {ann.title}
+                          </p>
+                          <p className="text-xs text-slate-600 dark:text-slate-400 whitespace-pre-wrap">
+                            {ann.body}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleTogglePin(ann)}
+                            aria-label={ann.pinned ? 'Odepnij ogłoszenie' : 'Przypnij ogłoszenie'}
+                            title={ann.pinned ? 'Odepnij ogłoszenie' : 'Przypnij ogłoszenie'}
+                            className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+                          >
+                            {ann.pinned ? (
+                              <PinOff className="h-3.5 w-3.5" />
+                            ) : (
+                              <Pin className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleDeleteAnnouncement(ann.id)}
+                            aria-label={`Usuń ogłoszenie ${ann.title}`}
+                            title="Usuń ogłoszenie"
+                            className="p-2 rounded-lg border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
         </div>
       )}
 

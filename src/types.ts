@@ -38,6 +38,36 @@ export const REPORT_REASON_LABELS: Record<ReportReason, string> = {
   other: 'Inny powód',
 };
 
+export type AnnouncementTone = 'info' | 'warning' | 'success';
+
+export interface AnnouncementRecord {
+  id: string;
+  title: string;
+  body: string;
+  tone: AnnouncementTone;
+  pinned: boolean;
+  authorId: string;
+  authorName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface SiteConfig {
+  maintenanceEnabled: boolean;
+  maintenanceTitle: string;
+  maintenanceMessage: string;
+  maintenanceUntil: string;
+  updatedAt?: unknown;
+  updatedBy?: string;
+}
+
+export const DEFAULT_SITE_CONFIG: SiteConfig = {
+  maintenanceEnabled: false,
+  maintenanceTitle: 'Przerwa techniczna',
+  maintenanceMessage: 'Trwają krótkie prace konserwacyjne nad OMSItrans. Wrócimy niebawem.',
+  maintenanceUntil: '',
+};
+
 export type AppView =
   | 'gallery'
   | 'vehicles'

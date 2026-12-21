@@ -14,6 +14,8 @@ import {
   VehicleCategory,
 } from '../types';
 
+import { VehicleCopyPicker } from './VehicleCopyPicker';
+
 export interface UploadPrefill {
   vehicleBrand?: string;
   vehicleModel?: string;
@@ -21,11 +23,17 @@ export interface UploadPrefill {
   fleetNumber?: string;
   registration?: string;
   operator?: string;
+  livery?: string;
+  simulator?: SimulatorVersion;
+  mapName?: string;
+  line?: string;
+  location?: string;
 }
 
 interface UploadViewProps {
   user: User | null;
   displayName: string;
+  existingPhotos?: PhotoRecord[];
   prefill?: UploadPrefill | null;
   onPrefillConsumed?: () => void;
   onSignIn: () => void;
@@ -36,6 +44,7 @@ interface UploadViewProps {
 export function UploadView({
   user,
   displayName,
+  existingPhotos = [],
   prefill,
   onPrefillConsumed,
   onSignIn,
@@ -77,11 +86,37 @@ export function UploadView({
     if (prefill.vehicleBrand) setVehicleBrand(prefill.vehicleBrand);
     if (prefill.vehicleModel) setVehicleModel(prefill.vehicleModel);
     if (prefill.category) setCategory(prefill.category);
-    if (prefill.fleetNumber) setFleetNumber(prefill.fleetNumber);
-    if (prefill.registration) setRegistration(prefill.registration);
+    if (prefill.fleetNumber !== undefined) setFleetNumber(prefill.fleetNumber);
+    if (prefill.registration !== undefined) setRegistration(prefill.registration);
     if (prefill.operator) setOperator(prefill.operator);
+    if (prefill.livery !== undefined) setLivery(prefill.livery);
+    if (prefill.simulator) setSimulator(prefill.simulator);
+    if (prefill.mapName !== undefined) setMapName(prefill.mapName);
+    if (prefill.line !== undefined) setLine(prefill.line);
+    if (prefill.location !== undefined) setLocation(prefill.location);
     onPrefillConsumed?.();
   }, [prefill, onPrefillConsumed]);
+
+  const handleCopyFromPhoto = (source: PhotoRecord, includeLocation: boolean) => {
+    setVehicleBrand(source.vehicleBrand);
+    setVehicleModel(source.vehicleModel);
+    setCategory(source.category);
+    setFleetNumber(source.fleetNumber);
+    setRegistration(source.registration);
+    setOperator(source.operator);
+    setLivery(source.livery);
+    setSimulator(source.simulator);
+    if (includeLocation) {
+      setMapName(source.mapName);
+      setLine(source.line);
+      setLocation(source.location);
+    }
+    onNotify(
+      includeLocation
+        ? `Skopiowano dane pojazdu i miejsca z: ${source.vehicleModel}${source.fleetNumber ? ` #${source.fleetNumber}` : ''}.`
+        : `Skopiowano dane pojazdu z: ${source.vehicleModel}${source.fleetNumber ? ` #${source.fleetNumber}` : ''}.`
+    );
+  };
 
   useEffect(() => {
     return () => {
@@ -433,9 +468,16 @@ export function UploadView({
 
         {/* Vehicle and location metadata fields */}
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] p-5 space-y-5">
-          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-            Opis taboru i miejsca
-          </h2>
+          <div className="flex flex-col gap-3">
+            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+              Opis taboru i miejsca
+            </h2>
+            <VehicleCopyPicker
+              photos={existingPhotos}
+              buttonLabel="Skopiuj dane pojazdu z innego zdjęcia"
+              onSelect={handleCopyFromPhoto}
+            />
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <label className="block">

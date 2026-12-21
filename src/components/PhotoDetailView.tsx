@@ -47,9 +47,12 @@ import {
 } from '../types';
 import { FastImage } from './FastImage';
 import { StarRating } from './StarRating';
+import { UploadPrefill } from './UploadView';
+import { VehicleCopyPicker } from './VehicleCopyPicker';
 
 interface PhotoDetailViewProps {
   photo: PhotoRecord;
+  allPhotos: PhotoRecord[];
   relatedPhotos: PhotoRecord[];
   isFavorite: boolean;
   user: User | null;
@@ -67,6 +70,7 @@ interface PhotoDetailViewProps {
   onFilterByMap: (mapName: string) => void;
   onOpenVehicle: (vehicleKey: string) => void;
   onOpenProfile: (uid: string) => void;
+  onUseVehicleData: (prefill: UploadPrefill) => void;
   onPhotoUpdated: (photo: PhotoRecord) => void;
   onPhotoDeleted: (id: string) => void;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
@@ -74,6 +78,7 @@ interface PhotoDetailViewProps {
 
 export function PhotoDetailView({
   photo,
+  allPhotos,
   relatedPhotos,
   isFavorite,
   user,
@@ -91,6 +96,7 @@ export function PhotoDetailView({
   onFilterByMap,
   onOpenVehicle,
   onOpenProfile,
+  onUseVehicleData,
   onPhotoUpdated,
   onPhotoDeleted,
   onNotify,
@@ -675,9 +681,36 @@ export function PhotoDetailView({
               onSubmit={handleSaveEdit}
               className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] p-5 space-y-4"
             >
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                Edytuj dane techniczne
-              </h2>
+              <div className="space-y-3">
+                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Edytuj dane techniczne
+                </h2>
+                <VehicleCopyPicker
+                  photos={allPhotos}
+                  excludePhotoId={photo.id}
+                  buttonLabel="Skopiuj dane z innego zdjęcia"
+                  onSelect={(source, includeLocation) => {
+                    setEditBrand(source.vehicleBrand);
+                    setEditModel(source.vehicleModel);
+                    setEditCategory(source.category);
+                    setEditFleet(source.fleetNumber);
+                    setEditReg(source.registration);
+                    setEditOperator(source.operator);
+                    setEditLivery(source.livery);
+                    setEditSim(source.simulator);
+                    if (includeLocation) {
+                      setEditMap(source.mapName);
+                      setEditLine(source.line);
+                      setEditLocation(source.location);
+                    }
+                    onNotify(
+                      includeLocation
+                        ? `Skopiowano dane pojazdu i miejsca z: ${source.vehicleModel}.`
+                        : `Skopiowano dane pojazdu z: ${source.vehicleModel}.`
+                    );
+                  }}
+                />
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block">
                   <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Marka</span>
@@ -1135,6 +1168,26 @@ export function PhotoDetailView({
             >
               <BusFront className="h-3.5 w-3.5" aria-hidden="true" />
               Karta pojazdu
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                onUseVehicleData({
+                  vehicleBrand: photo.vehicleBrand,
+                  vehicleModel: photo.vehicleModel,
+                  category: photo.category,
+                  fleetNumber: photo.fleetNumber,
+                  registration: photo.registration,
+                  operator: photo.operator,
+                  livery: photo.livery,
+                  simulator: photo.simulator,
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[38px]"
+            >
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              Użyj danych pojazdu
             </button>
 
             <button

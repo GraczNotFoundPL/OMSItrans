@@ -21,7 +21,10 @@ import { CompressedImageBundle } from './imageUtils';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
   AdminEntry,
+  AnnouncementRecord,
+  AnnouncementTone,
   CommentRecord,
+  DEFAULT_SITE_CONFIG,
   NotificationRecord,
   PhotoRecord,
   ReportReason,
@@ -29,6 +32,7 @@ import {
   ReportStatus,
   ReportTargetType,
   SimulatorVersion,
+  SiteConfig,
   UserProfile,
   VehicleCategory,
 } from '../types';
@@ -39,6 +43,8 @@ const PHOTO_BLOBS_COL = 'photoBlobs';
 const USERS_COL = 'users';
 const ADMINS_COL = 'admins';
 const REPORTS_COL = 'reports';
+const SITE_CONFIG_COL = 'siteConfig';
+const ANNOUNCEMENTS_COL = 'announcements';
 
 const fullImageCache = new Map<string, string>();
 
@@ -800,6 +806,129 @@ export async function deleteReport(reportId: string): Promise<void> {
   const path = `${REPORTS_COL}/${reportId}`;
   try {
     await deleteDoc(doc(db, REPORTS_COL, reportId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeSiteConfig(onData: (config: SiteConfig) => void): () => void {
+  return onSnapshot(
+    doc(db, SITE_CONFIG_COL, 'global'),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(DEFAULT_SITE_CONFIG);
+        return;
+      }
+      const data = snap.data() as Partial<SiteConfig>;
+      onData({
+        maintenanceEnabled: Boolean(data.maintenanceEnabled),
+        maintenanceTitle:
+          typeof data.maintenanceTitle === 'string' && data.maintenanceTitle.trim()
+            ? data.maintenanceTitle
+            : DEFAULT_SITE_CONFIG.maintenanceTitle,
+        maintenanceMessage:
+          typeof data.maintenanceMessage === 'string'
+            ? data.maintenanceMessage
+            : DEFAULT_SITE_CONFIG.maintenanceMessage,
+        maintenanceUntil: typeof data.maintenanceUntil === 'string' ? data.maintenanceUntil : '',
+        updatedAt: data.updatedAt,
+        updatedBy: data.updatedBy,
+      });
+    },
+    () => {
+      // Fail open if config doc cannot be read
+      onData(DEFAULT_SITE_CONFIG);
+    }
+  );
+}
+
+export async function saveSiteConfig(
+  user: User,
+  config: Pick<SiteConfig, 'maintenanceEnabled' | 'maintenanceTitle' | 'maintenanceMessage' | 'maintenanceUntil'>
+): Promise<void> {
+  const path = `${SITE_CONFIG_COL}/global`;
+  const payload = {
+    maintenanceEnabled: Boolean(config.maintenanceEnabled),
+    maintenanceTitle: clampText(config.maintenanceTitle, 120) || DEFAULT_SITE_CONFIG.maintenanceTitle,
+    maintenanceMessage: clampText(config.maintenanceMessage, 600),
+    maintenanceUntil: clampText(config.maintenanceUntil, 100),
+    updatedAt: serverTimestamp(),
+    updatedBy: user.uid,
+  };
+  try {
+    await setDoc(doc(db, SITE_CONFIG_COL, 'global'), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeAnnouncements(
+  onData: (items: AnnouncementRecord[]) => void,
+  maxItems = 20
+): () => void {
+  const q = query(
+    collection(db, ANNOUNCEMENTS_COL),
+    orderBy('createdAt', 'desc'),
+    limit(Math.min(maxItems, 30))
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => ({ ...(d.data() as AnnouncementRecord), id: d.id })));
+    },
+    () => {
+      onData([]);
+    }
+  );
+}
+
+export async function createAnnouncement(
+  user: User,
+  authorName: string,
+  input: {
+    title: string;
+    body: string;
+    tone: AnnouncementTone;
+    pinned: boolean;
+  }
+): Promise<AnnouncementRecord> {
+  const id = makeSafeId('ann');
+  const path = `${ANNOUNCEMENTS_COL}/${id}`;
+  const payload: AnnouncementRecord = {
+    id,
+    title: clampText(input.title, 120),
+    body: clampText(input.body, 1000),
+    tone: input.tone,
+    pinned: Boolean(input.pinned),
+    authorId: user.uid,
+    authorName: clampText(authorName || user.displayName || 'Administrator', FIELD_LIMITS.displayName),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, ANNOUNCEMENTS_COL, id), payload);
+    return { ...payload, createdAt: new Date(), updatedAt: new Date() };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function toggleAnnouncementPin(id: string, pinned: boolean): Promise<void> {
+  const path = `${ANNOUNCEMENTS_COL}/${id}`;
+  try {
+    await updateDoc(doc(db, ANNOUNCEMENTS_COL, id), {
+      pinned,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteAnnouncement(id: string): Promise<void> {
+  const path = `${ANNOUNCEMENTS_COL}/${id}`;
+  try {
+    await deleteDoc(doc(db, ANNOUNCEMENTS_COL, id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

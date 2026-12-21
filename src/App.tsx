@@ -7,14 +7,17 @@ import {
   ChevronRight,
   LayoutGrid,
   List,
+  Megaphone,
   MessageSquare,
   Moon,
+  Pin,
   Search,
   Shield,
   Shuffle,
   SlidersHorizontal,
   Star,
   Sun,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -23,6 +26,7 @@ import { AuthModal } from './components/AuthModal';
 import { CatalogView } from './components/CatalogView';
 import { FastImage } from './components/FastImage';
 import { Header } from './components/Header';
+import { MaintenanceScreen } from './components/MaintenanceScreen';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { PhotoDetailView } from './components/PhotoDetailView';
 import { ProfileView } from './components/ProfileView';
@@ -42,6 +46,8 @@ import {
   fetchPhotoById,
   markAllNotificationsRead,
   markNotificationRead,
+  subscribeAnnouncements,
+  subscribeSiteConfig,
   subscribeUserNotifications,
 } from './lib/firestoreApi';
 import {
@@ -51,12 +57,15 @@ import {
   setBrowserNotificationPreference,
   showBrowserNotification,
 } from './lib/notifications';
-import { formatAverageRating } from './lib/validation';
+import { formatAverageRating, formatRelativeTime } from './lib/validation';
 import {
+  AnnouncementRecord,
   AppView,
   CATEGORY_LABELS,
+  DEFAULT_SITE_CONFIG,
   NotificationRecord,
   PhotoRecord,
+  SiteConfig,
   UserProfile,
   VehicleCategory,
 } from './types';
@@ -154,6 +163,18 @@ export default function App() {
   const [spotlightPaused, setSpotlightPaused] = useState(false);
   const [uploadPrefill, setUploadPrefill] = useState<UploadPrefill | null>(null);
 
+  const [siteConfig, setSiteConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
+  const [announcements, setAnnouncements] = useState<AnnouncementRecord[]>([]);
+  const [dismissedAnnouncementIds, setDismissedAnnouncementIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('omsitrans-dismissed-announcements');
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+
   const notify = useCallback((msg: string, tone: 'info' | 'error' = 'info') => {
     setToast({ msg, tone });
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -229,6 +250,35 @@ export default function App() {
   useEffect(() => {
     void loadPhotos();
   }, [loadPhotos]);
+
+  useEffect(() => {
+    const unsubConfig = subscribeSiteConfig(setSiteConfig);
+    const unsubAnnouncements = subscribeAnnouncements(setAnnouncements, 20);
+    return () => {
+      unsubConfig();
+      unsubAnnouncements();
+    };
+  }, []);
+
+  const dismissAnnouncement = useCallback((id: string) => {
+    setDismissedAnnouncementIds((prev) => {
+      if (prev.includes(id)) return prev;
+      const next = [...prev, id].slice(-50);
+      try {
+        localStorage.setItem('omsitrans-dismissed-announcements', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const visibleAnnouncements = useMemo(() => {
+    const dismissed = new Set(dismissedAnnouncementIds);
+    return announcements
+      .filter((ann) => !dismissed.has(ann.id))
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  }, [announcements, dismissedAnnouncementIds]);
 
   useEffect(() => {
     if (!authReady || !user) return;
@@ -518,6 +568,46 @@ export default function App() {
       ? vehicleSummaries.find((v) => v.key === route.param) || null
       : null;
 
+  if (siteConfig.maintenanceEnabled && !authReady) {
+    return (
+      <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0B0D11]" aria-busy="true" />
+    );
+  }
+
+  if (siteConfig.maintenanceEnabled && !isAdmin) {
+    return (
+      <>
+        <MaintenanceScreen
+          config={siteConfig}
+          isSignedIn={Boolean(user)}
+          onSignIn={() => void handleSignIn()}
+          onSignOut={() => void handleSignOut()}
+        />
+        <AuthModal
+          open={authModalOpen}
+          onClose={() => setAuthModalOpen(false)}
+          onOpenRegister={() => {
+            setAuthModalOpen(false);
+            notify('Rejestracja jest tymczasowo wstrzymana na czas przerwy technicznej.', 'info');
+          }}
+          onSuccess={(msg) => notify(msg)}
+        />
+        {toast && (
+          <div
+            role="status"
+            className={`animate-toast-in fixed bottom-6 right-4 z-50 max-w-sm rounded-xl border px-4 py-3 text-xs font-medium shadow-lg ${
+              toast.tone === 'error'
+                ? 'border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950 text-rose-900 dark:text-rose-100'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1C212B] text-slate-900 dark:text-slate-100'
+            }`}
+          >
+            {toast.msg}
+          </div>
+        )}
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F8FA] text-[#0F172A] dark:bg-[#0B0D11] dark:text-[#F1F5F9] pb-16 md:pb-0">
       <Header
@@ -643,12 +733,88 @@ export default function App() {
         </div>
       )}
 
+      {siteConfig.maintenanceEnabled && isAdmin && (
+        <div className="border-b border-amber-300 dark:border-amber-800 bg-amber-100/90 dark:bg-amber-950/50">
+          <div className="mx-auto max-w-7xl px-4 py-2 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 dark:text-amber-200">
+            <span className="inline-flex items-center gap-2 font-medium">
+              <Wrench className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Przerwa techniczna aktywna — inni użytkownicy widzą ekran blokady.
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('admin')}
+              className="font-semibold underline hover:no-underline"
+            >
+              Zarządzaj w panelu admina
+            </button>
+          </div>
+        </div>
+      )}
+
       <main
         key={`${route.view}:${route.param || ''}`}
         className="animate-view-enter mx-auto w-full max-w-7xl flex-1 px-4 pt-6 sm:px-6 lg:px-8"
       >
         {route.view === 'gallery' && (
           <div className="space-y-8 pb-10">
+            {/* Homepage Announcements */}
+            {visibleAnnouncements.length > 0 && (
+              <section aria-label="Ogłoszenia administracji" className="space-y-2.5">
+                {visibleAnnouncements.map((ann) => {
+                  const borderAccent =
+                    ann.tone === 'warning'
+                      ? 'border-l-amber-500 bg-amber-50/70 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-900/50'
+                      : ann.tone === 'success'
+                      ? 'border-l-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-900/50'
+                      : 'border-l-sky-500 bg-white dark:bg-[#13161C] border-slate-200 dark:border-slate-800';
+                  const iconColor =
+                    ann.tone === 'warning'
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : ann.tone === 'success'
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-sky-700 dark:text-sky-400';
+                  return (
+                    <div
+                      key={ann.id}
+                      className={`rounded-xl border border-l-4 px-4 py-3.5 flex items-start gap-3 ${borderAccent}`}
+                    >
+                      <Megaphone
+                        className={`h-4 w-4 mt-0.5 shrink-0 ${iconColor}`}
+                        aria-hidden="true"
+                      />
+                      <div className="flex-1 min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            {ann.title}
+                          </h2>
+                          {ann.pinned && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                              <Pin className="h-3 w-3" aria-hidden="true" />
+                              Przypięte
+                            </span>
+                          )}
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {formatRelativeTime(ann.createdAt)}
+                          </span>
+                        </div>
+                        <p className="text-xs sm:text-[13px] leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
+                          {ann.body}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => dismissAnnouncement(ann.id)}
+                        aria-label={`Zamknij ogłoszenie ${ann.title}`}
+                        className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </section>
+            )}
+
             {/* Cinema Spotlight Showcase + Thumbnail Switcher + Marquee */}
             {!hasActiveFilters && featuredPhoto && (
               <section className="space-y-4">
@@ -1338,6 +1504,7 @@ export default function App() {
           <UploadView
             user={user}
             displayName={profile?.displayName || user?.displayName || 'Kierowca OMSI'}
+            existingPhotos={allPhotos}
             prefill={uploadPrefill}
             onPrefillConsumed={() => setUploadPrefill(null)}
             onSignIn={() => void handleSignIn()}
@@ -1385,8 +1552,11 @@ export default function App() {
         {route.view === 'admin' && (
           <AdminView
             user={user}
+            displayName={profile?.displayName || user?.displayName || 'Administrator'}
             isAdmin={isAdmin}
             photos={allPhotos}
+            siteConfig={siteConfig}
+            announcements={announcements}
             onSignIn={() => void handleSignIn()}
             onOpenPhoto={(id) => navigate('photo', id)}
             onPhotoDeleted={(id) => setCommunityPhotos((prev) => prev.filter((p) => p.id !== id))}
@@ -1413,6 +1583,7 @@ export default function App() {
         {route.view === 'photo' && activePhoto && (
           <PhotoDetailView
             photo={activePhoto}
+            allPhotos={allPhotos}
             relatedPhotos={allPhotos.filter(
               (p) =>
                 p.id !== activePhoto.id &&
@@ -1440,6 +1611,11 @@ export default function App() {
             }}
             onOpenVehicle={(key) => navigate('vehicle', key)}
             onOpenProfile={(uid) => navigate('profile', uid)}
+            onUseVehicleData={(prefill) => {
+              setUploadPrefill(prefill);
+              navigate('upload');
+              notify('Dane pojazdu skopiowane do formularza dodawania.');
+            }}
             onPhotoUpdated={(updated) => {
               setCommunityPhotos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
             }}
