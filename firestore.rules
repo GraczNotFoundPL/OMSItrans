@@ -1,0 +1,465 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'milosz.gaik0@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidAdminEntry(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() <= 60 &&
+        isValidId(data.grantedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidImageUrl(url) {
+      return url is string &&
+        url.size() >= 1 &&
+        url.size() <= 600 &&
+        (
+          url.matches('^https://.*') ||
+          url.matches('^\\./.*') ||
+          url.matches('^/src/assets/images/.*')
+        );
+    }
+
+    function isValidOptionalUrl(url) {
+      return url is string &&
+        url.size() <= 600 &&
+        (
+          url.size() == 0 ||
+          url.matches('^https://.*') ||
+          url.matches('^\\./.*') ||
+          url.matches('^/src/assets/images/.*')
+        );
+    }
+
+    function isValidTags(tags) {
+      return tags is list &&
+        tags.size() <= 8 &&
+        (tags.size() == 0 || (tags[0] is string && tags[0].size() >= 1 && tags[0].size() <= 32));
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'photoURL',
+          'bio',
+          'favoriteMap',
+          'favoriteVehicle',
+          'role',
+          'photosCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'photoURL',
+          'bio',
+          'favoriteMap',
+          'favoriteVehicle',
+          'role',
+          'photosCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        isValidOptionalUrl(data.photoURL) &&
+        data.bio is string && data.bio.size() <= 300 &&
+        data.favoriteMap is string && data.favoriteMap.size() <= 80 &&
+        data.favoriteVehicle is string && data.favoriteVehicle.size() <= 80 &&
+        data.role == 'user' &&
+        data.photosCount is number && data.photosCount >= 0 && data.photosCount <= 100000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPhoto(data) {
+      return data.keys().hasAll([
+          'id',
+          'authorId',
+          'authorName',
+          'imageUrl',
+          'thumbUrl',
+          'width',
+          'height',
+          'fileSizeKb',
+          'vehicleBrand',
+          'vehicleModel',
+          'category',
+          'fleetNumber',
+          'registration',
+          'operator',
+          'line',
+          'mapName',
+          'location',
+          'simulator',
+          'livery',
+          'description',
+          'photoDate',
+          'tags',
+          'ratingSum',
+          'ratingCount',
+          'commentsCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'authorId',
+          'authorName',
+          'imageUrl',
+          'thumbUrl',
+          'width',
+          'height',
+          'fileSizeKb',
+          'vehicleBrand',
+          'vehicleModel',
+          'category',
+          'fleetNumber',
+          'registration',
+          'operator',
+          'line',
+          'mapName',
+          'location',
+          'simulator',
+          'livery',
+          'description',
+          'photoDate',
+          'tags',
+          'ratingSum',
+          'ratingCount',
+          'commentsCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+        isValidImageUrl(data.imageUrl) &&
+        isValidOptionalUrl(data.thumbUrl) &&
+        data.width is number && data.width >= 0 && data.width <= 8192 &&
+        data.height is number && data.height >= 0 && data.height <= 8192 &&
+        data.fileSizeKb is number && data.fileSizeKb >= 0 && data.fileSizeKb <= 50000 &&
+        data.vehicleBrand is string && data.vehicleBrand.size() >= 1 && data.vehicleBrand.size() <= 40 &&
+        data.vehicleModel is string && data.vehicleModel.size() >= 1 && data.vehicleModel.size() <= 80 &&
+        data.category in ['autobus', 'przegubowy', 'tramwaj', 'trolejbus', 'turystyczny', 'zabytkowy'] &&
+        data.fleetNumber is string && data.fleetNumber.size() <= 20 &&
+        data.registration is string && data.registration.size() <= 20 &&
+        data.operator is string && data.operator.size() >= 1 && data.operator.size() <= 80 &&
+        data.line is string && data.line.size() <= 20 &&
+        data.mapName is string && data.mapName.size() >= 1 && data.mapName.size() <= 80 &&
+        data.location is string && data.location.size() >= 1 && data.location.size() <= 120 &&
+        data.simulator in ['OMSI 2', 'OpenOMSI'] &&
+        data.livery is string && data.livery.size() <= 80 &&
+        data.description is string && data.description.size() <= 1000 &&
+        data.photoDate is string && data.photoDate.size() >= 1 && data.photoDate.size() <= 30 &&
+        isValidTags(data.tags) &&
+        data.ratingSum is number && data.ratingSum >= 0 && data.ratingSum <= 1000000 &&
+        data.ratingCount is number && data.ratingCount >= 0 && data.ratingCount <= 200000 &&
+        data.commentsCount is number && data.commentsCount >= 0 && data.commentsCount <= 200000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRating(data) {
+      return data.keys().hasAll(['photoId', 'userId', 'value', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['photoId', 'userId', 'value', 'createdAt', 'updatedAt']) &&
+        isValidId(data.photoId) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        data.value is int && data.value >= 1 && data.value <= 5 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['id', 'photoId', 'authorId', 'authorName', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'photoId', 'authorId', 'authorName', 'text', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.photoId) &&
+        isValidId(data.authorId) &&
+        data.authorId == request.auth.uid &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'id',
+          'recipientId',
+          'actorId',
+          'actorName',
+          'photoId',
+          'photoTitle',
+          'type',
+          'message',
+          'read',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'recipientId',
+          'actorId',
+          'actorName',
+          'photoId',
+          'photoTitle',
+          'type',
+          'message',
+          'read',
+          'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.recipientId) &&
+        isValidId(data.actorId) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 60 &&
+        isValidId(data.photoId) &&
+        data.photoTitle is string && data.photoTitle.size() >= 1 && data.photoTitle.size() <= 120 &&
+        data.type in ['comment', 'rating'] &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 240 &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    // Admin registry (bootstrap email + granted UIDs)
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin() && resource.data.uid is string;
+      allow create: if isAdmin() &&
+        isValidId(userId) &&
+        isValidAdminEntry(incoming()) &&
+        incoming().uid == userId &&
+        incoming().grantedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // Public profiles (zero PII)
+    match /users/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if resource.data.role == 'user';
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().photosCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        incoming().uid == existing().uid &&
+        incoming().role == existing().role &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            request.auth.uid == userId &&
+            isValidUserProfile(incoming()) &&
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName',
+                'photoURL',
+                'bio',
+                'favoriteMap',
+                'favoriteVehicle',
+                'updatedAt'
+              ]) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['photosCount', 'updatedAt']) &&
+                (incoming().photosCount == existing().photosCount + 1 || incoming().photosCount == existing().photosCount - 1)
+              )
+            )
+          ) ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['photosCount', 'updatedAt']) &&
+            incoming().photosCount is number &&
+            incoming().photosCount >= 0 &&
+            (incoming().photosCount == existing().photosCount + 1 || incoming().photosCount == existing().photosCount - 1)
+          )
+        );
+      allow delete: if false;
+
+      // Private notifications subcollection
+      match /notifications/{notificationId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(notificationId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && resource.data.recipientId == request.auth.uid;
+        allow create: if isVerified() &&
+          isValidId(userId) &&
+          isValidId(notificationId) &&
+          request.auth.uid != userId &&
+          isValidNotification(incoming()) &&
+          incoming().id == notificationId &&
+          incoming().recipientId == userId &&
+          incoming().actorId == request.auth.uid &&
+          incoming().read == false &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/photos/$(incoming().photoId)) &&
+          get(/databases/$(database)/documents/photos/$(incoming().photoId)).data.authorId == userId;
+        allow update: if isVerified() &&
+          isValidId(userId) &&
+          isValidId(notificationId) &&
+          request.auth.uid == userId &&
+          isValidNotification(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read']) &&
+          incoming().id == existing().id &&
+          incoming().recipientId == existing().recipientId &&
+          incoming().actorId == existing().actorId &&
+          incoming().photoId == existing().photoId &&
+          incoming().createdAt == existing().createdAt;
+        allow delete: if isVerified() && isValidId(userId) && isValidId(notificationId) && request.auth.uid == userId;
+      }
+    }
+
+    // Photos archive (public gallery)
+    match /photos/{photoId} {
+      allow get: if isValidId(photoId);
+      allow list: if resource.data.category is string;
+      allow create: if isVerified() &&
+        isValidId(photoId) &&
+        isValidPhoto(incoming()) &&
+        incoming().id == photoId &&
+        incoming().authorId == request.auth.uid &&
+        incoming().ratingSum == 0 &&
+        incoming().ratingCount == 0 &&
+        incoming().commentsCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(photoId) &&
+        isValidPhoto(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1: Owner or Admin edits photo metadata
+          (
+            (request.auth.uid == existing().authorId || isAdmin()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'vehicleBrand',
+              'vehicleModel',
+              'category',
+              'fleetNumber',
+              'registration',
+              'operator',
+              'line',
+              'mapName',
+              'location',
+              'simulator',
+              'livery',
+              'description',
+              'photoDate',
+              'tags',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2: Community rating aggregate update paired atomically with user rating doc
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['ratingSum', 'ratingCount', 'updatedAt']) &&
+            existsAfter(/databases/$(database)/documents/photos/$(photoId)/ratings/$(request.auth.uid)) &&
+            (
+              incoming().ratingCount == existing().ratingCount ||
+              incoming().ratingCount == existing().ratingCount + 1
+            ) &&
+            (incoming().ratingSum - existing().ratingSum) >= -5 &&
+            (incoming().ratingSum - existing().ratingSum) <= 5
+          ) ||
+          // Action 3: Community comment counter update (+/- 1)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt']) &&
+            (
+              incoming().commentsCount == existing().commentsCount + 1 ||
+              incoming().commentsCount == existing().commentsCount - 1
+            )
+          )
+        );
+      allow delete: if isVerified() && isValidId(photoId) && (existing().authorId == request.auth.uid || isAdmin());
+
+      // Ratings subcollection (1 doc per user per photo)
+      match /ratings/{userId} {
+        allow get: if isSignedIn() && isValidId(photoId) && isValidId(userId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create: if isVerified() &&
+          isValidId(photoId) &&
+          isValidId(userId) &&
+          request.auth.uid == userId &&
+          isValidRating(incoming()) &&
+          incoming().photoId == photoId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/photos/$(photoId));
+        allow update: if isVerified() &&
+          isValidId(photoId) &&
+          isValidId(userId) &&
+          request.auth.uid == userId &&
+          isValidRating(incoming()) &&
+          incoming().photoId == existing().photoId &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['value', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Comments subcollection
+      match /comments/{commentId} {
+        allow get: if isValidId(photoId) && isValidId(commentId);
+        allow list: if resource.data.photoId == photoId;
+        allow create: if isVerified() &&
+          isValidId(photoId) &&
+          isValidId(commentId) &&
+          isValidComment(incoming()) &&
+          incoming().id == commentId &&
+          incoming().photoId == photoId &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/photos/$(photoId));
+        allow update: if false;
+        allow delete: if isVerified() &&
+          isValidId(photoId) &&
+          isValidId(commentId) &&
+          (
+            existing().authorId == request.auth.uid ||
+            get(/databases/$(database)/documents/photos/$(photoId)).data.authorId == request.auth.uid ||
+            isAdmin()
+          );
+      }
+    }
+  }
+}

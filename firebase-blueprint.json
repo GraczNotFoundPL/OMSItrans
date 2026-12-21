@@ -1,0 +1,387 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Publiczny profil użytkownika OMSItrans (bez danych PII takich jak e-mail).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "favoriteMap": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "favoriteVehicle": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user"]
+        },
+        "photosCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "photoURL", "bio", "favoriteMap", "favoriteVehicle", "role", "photosCount", "createdAt", "updatedAt"]
+    },
+    "Photo": {
+      "title": "Photo",
+      "description": "Zrzut ekranu z OMSI 2 / OpenOMSI wraz z metadanymi taborowymi w stylu phototrans.eu.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "thumbUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        },
+        "fileSizeKb": {
+          "type": "number"
+        },
+        "vehicleBrand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "vehicleModel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "enum": ["autobus", "przegubowy", "tramwaj", "trolejbus", "turystyczny", "zabytkowy"]
+        },
+        "fleetNumber": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "registration": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "operator": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "line": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "mapName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "simulator": {
+          "type": "string",
+          "enum": ["OMSI 2", "OpenOMSI"]
+        },
+        "livery": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "photoDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "tags": {
+          "type": "array",
+          "description": "Maksymalnie 8 krótkich tagów tekstowych."
+        },
+        "ratingSum": {
+          "type": "number"
+        },
+        "ratingCount": {
+          "type": "number"
+        },
+        "commentsCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "authorId",
+        "authorName",
+        "imageUrl",
+        "thumbUrl",
+        "width",
+        "height",
+        "fileSizeKb",
+        "vehicleBrand",
+        "vehicleModel",
+        "category",
+        "fleetNumber",
+        "registration",
+        "operator",
+        "line",
+        "mapName",
+        "location",
+        "simulator",
+        "livery",
+        "description",
+        "photoDate",
+        "tags",
+        "ratingSum",
+        "ratingCount",
+        "commentsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Rating": {
+      "title": "Rating",
+      "description": "Pojedyncza ocena użytkownika (1-5) dla konkretnego screena.",
+      "type": "object",
+      "properties": {
+        "photoId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "value": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["photoId", "userId", "value", "createdAt", "updatedAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Komentarz społeczności pod zrzutem ekranu.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "photoId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "photoId", "authorId", "authorName", "text", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Prywatne powiadomienie użytkownika o nowym komentarzu lub ocenie.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "photoId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "photoTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "type": {
+          "type": "string",
+          "enum": ["comment", "rating"]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "recipientId", "actorId", "actorName", "photoId", "photoTitle", "type", "message", "read", "createdAt"]
+    },
+    "AdminEntry": {
+      "title": "AdminEntry",
+      "description": "Wpis nadający uprawnienia administratora wskazanemu identyfikatorowi UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "grantedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminEntry" },
+      "description": "Rejestr administratorów (zarządzany wyłącznie przez istniejących administratorów)."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Publiczne profile użytkowników bez e-maila i danych wrażliwych."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Prywatne powiadomienia użytkownika (odczyt tylko dla właściciela)."
+    },
+    "/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/Photo" },
+      "description": "Publiczna galeria screenów OMSI 2 / OpenOMSI z metadanymi pojazdów i map."
+    },
+    "/photos/{photoId}/ratings/{userId}": {
+      "schema": { "$ref": "#/entities/Rating" },
+      "description": "Oceny użytkowników (1–5) powiązane ze zdjęciem; 1 dokument na użytkownika."
+    },
+    "/photos/{photoId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Komentarze pod zdjęciem."
+    }
+  }
+}

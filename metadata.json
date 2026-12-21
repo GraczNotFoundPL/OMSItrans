@@ -1,0 +1,6 @@
+{
+  "name": "OMSItrans — Galeria OMSI 2 i OpenOMSI",
+  "description": "Nowoczesna polska galeria screenów i baza taboru OMSI 2 / OpenOMSI w stylu phototrans.eu z ocenami, komentarzami, powiadomieniami, filtrowaniem pojazdów i map oraz ciemnym motywem.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

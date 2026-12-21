@@ -1,0 +1,18 @@
+{
+  "name": "OMSItrans — Galeria OMSI 2 i OpenOMSI",
+  "short_name": "OMSItrans",
+  "description": "Polska galeria screenów i baza taboru OMSI 2 / OpenOMSI w stylu phototrans.eu.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0B0D11",
+  "theme_color": "#D97706",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

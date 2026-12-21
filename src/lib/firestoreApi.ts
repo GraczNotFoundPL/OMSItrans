@@ -1,0 +1,615 @@
+import { User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { SHOWCASE_PHOTOS } from '../data/seedPhotos';
+import { CompressedImageBundle } from './imageUtils';
+import { db, handleFirestoreError, OperationType, storage } from './firebase';
+import {
+  AdminEntry,
+  CommentRecord,
+  NotificationRecord,
+  PhotoRecord,
+  SimulatorVersion,
+  UserProfile,
+  VehicleCategory,
+} from '../types';
+import { clampText, FIELD_LIMITS, makeSafeId, sanitizeTags } from './validation';
+
+const PHOTOS_COL = 'photos';
+const USERS_COL = 'users';
+const ADMINS_COL = 'admins';
+
+export const BOOTSTRAP_ADMIN_EMAIL = 'milosz.gaik0@gmail.com';
+
+export async function checkIsAdmin(user: User | null): Promise<boolean> {
+  if (!user || !user.emailVerified) return false;
+  if (user.email === BOOTSTRAP_ADMIN_EMAIL) return true;
+  const path = `${ADMINS_COL}/${user.uid}`;
+  try {
+    const snap = await getDoc(doc(db, ADMINS_COL, user.uid));
+    return snap.exists();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function fetchAllUsers(maxItems = 100): Promise<UserProfile[]> {
+  const path = USERS_COL;
+  try {
+    const q = query(collection(db, USERS_COL), where('role', '==', 'user'), limit(maxItems));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as UserProfile);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchAdminEntries(maxItems = 50): Promise<AdminEntry[]> {
+  const path = ADMINS_COL;
+  try {
+    const q = query(collection(db, ADMINS_COL), limit(maxItems));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as AdminEntry);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function grantAdminRole(
+  actor: User,
+  targetUid: string,
+  targetDisplayName: string
+): Promise<AdminEntry> {
+  const path = `${ADMINS_COL}/${targetUid}`;
+  const entry: AdminEntry = {
+    uid: targetUid,
+    displayName: clampText(targetDisplayName || 'Administrator', FIELD_LIMITS.displayName),
+    grantedBy: actor.uid,
+    createdAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, ADMINS_COL, targetUid), entry);
+    return { ...entry, createdAt: new Date() };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function revokeAdminRole(targetUid: string): Promise<void> {
+  const path = `${ADMINS_COL}/${targetUid}`;
+  try {
+    await deleteDoc(doc(db, ADMINS_COL, targetUid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function ensureUserProfile(user: User): Promise<UserProfile> {
+  const path = `${USERS_COL}/${user.uid}`;
+  try {
+    const snap = await getDoc(doc(db, USERS_COL, user.uid));
+    if (snap.exists()) {
+      return snap.data() as UserProfile;
+    }
+    const newProfile: UserProfile = {
+      uid: user.uid,
+      displayName: clampText(user.displayName || 'Kierowca OMSI', FIELD_LIMITS.displayName) || 'Kierowca OMSI',
+      photoURL: clampText(user.photoURL || '', 500),
+      bio: '',
+      favoriteMap: '',
+      favoriteVehicle: '',
+      role: 'user',
+      photosCount: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, USERS_COL, user.uid), newProfile);
+    return { ...newProfile, createdAt: new Date(), updatedAt: new Date() };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
+  if (!uid || uid === 'showcase_archive') return null;
+  const path = `${USERS_COL}/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, USERS_COL, uid));
+    return snap.exists() ? (snap.data() as UserProfile) : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function updateUserProfile(
+  uid: string,
+  updates: {
+    displayName: string;
+    bio: string;
+    favoriteMap: string;
+    favoriteVehicle: string;
+  }
+): Promise<void> {
+  const path = `${USERS_COL}/${uid}`;
+  try {
+    await updateDoc(doc(db, USERS_COL, uid), {
+      displayName: clampText(updates.displayName, FIELD_LIMITS.displayName) || 'Kierowca OMSI',
+      bio: clampText(updates.bio, FIELD_LIMITS.bio),
+      favoriteMap: clampText(updates.favoriteMap, FIELD_LIMITS.favoriteMap),
+      favoriteVehicle: clampText(updates.favoriteVehicle, FIELD_LIMITS.favoriteVehicle),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function fetchCommunityPhotos(maxItems = 80): Promise<PhotoRecord[]> {
+  const path = PHOTOS_COL;
+  try {
+    const q = query(collection(db, PHOTOS_COL), orderBy('createdAt', 'desc'), limit(maxItems));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ ...(d.data() as PhotoRecord), id: d.id }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function seedShowcaseToFirestore(user: User, displayName: string): Promise<number> {
+  const path = PHOTOS_COL;
+  try {
+    const existing = await getDocs(query(collection(db, PHOTOS_COL), limit(1)));
+    if (!existing.empty) return 0;
+
+    const batch = writeBatch(db);
+    let created = 0;
+
+    for (const item of SHOWCASE_PHOTOS) {
+      const id = makeSafeId('omsi');
+      const refDoc = doc(db, PHOTOS_COL, id);
+      batch.set(refDoc, {
+        id,
+        authorId: user.uid,
+        authorName: clampText(displayName || user.displayName || 'Archiwum', FIELD_LIMITS.displayName),
+        imageUrl: item.imageUrl,
+        thumbUrl: item.thumbUrl,
+        width: item.width,
+        height: item.height,
+        fileSizeKb: item.fileSizeKb,
+        vehicleBrand: item.vehicleBrand,
+        vehicleModel: item.vehicleModel,
+        category: item.category,
+        fleetNumber: item.fleetNumber,
+        registration: item.registration,
+        operator: item.operator,
+        line: item.line,
+        mapName: item.mapName,
+        location: item.location,
+        simulator: item.simulator,
+        livery: item.livery,
+        description: item.description,
+        photoDate: item.photoDate,
+        tags: item.tags.slice(0, FIELD_LIMITS.maxTags),
+        ratingSum: 0,
+        ratingCount: 0,
+        commentsCount: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      created += 1;
+    }
+
+    await batch.commit();
+    return created;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export interface UploadPhotoInput {
+  bundle: CompressedImageBundle | null;
+  externalImageUrl: string;
+  vehicleBrand: string;
+  vehicleModel: string;
+  category: VehicleCategory;
+  fleetNumber: string;
+  registration: string;
+  operator: string;
+  line: string;
+  mapName: string;
+  location: string;
+  simulator: SimulatorVersion;
+  livery: string;
+  description: string;
+  photoDate: string;
+  tagsRaw: string;
+}
+
+export async function uploadScreenshotAndCreateDoc(
+  user: User,
+  authorName: string,
+  input: UploadPhotoInput
+): Promise<PhotoRecord> {
+  const photoId = makeSafeId('shot');
+  let imageUrl = input.externalImageUrl.trim();
+  let thumbUrl = imageUrl;
+  let width = 1280;
+  let height = 720;
+  let fileSizeKb = 0;
+
+  if (input.bundle) {
+    const ext = input.bundle.mimeType.includes('webp') ? 'webp' : 'jpg';
+    const fullRef = ref(storage, `screenshots/${user.uid}/${photoId}_full.${ext}`);
+    const thumbRef = ref(storage, `screenshots/${user.uid}/${photoId}_thumb.${ext}`);
+    await Promise.all([
+      uploadBytes(fullRef, input.bundle.fullBlob, {
+        contentType: input.bundle.mimeType,
+        cacheControl: 'public,max-age=31536000,immutable',
+      }),
+      uploadBytes(thumbRef, input.bundle.thumbBlob, {
+        contentType: input.bundle.mimeType,
+        cacheControl: 'public,max-age=31536000,immutable',
+      }),
+    ]);
+    const [fullUrl, smallUrl] = await Promise.all([getDownloadURL(fullRef), getDownloadURL(thumbRef)]);
+    imageUrl = fullUrl;
+    thumbUrl = smallUrl;
+    width = input.bundle.width;
+    height = input.bundle.height;
+    fileSizeKb = input.bundle.fileSizeKb;
+  }
+
+  const record: PhotoRecord = {
+    id: photoId,
+    authorId: user.uid,
+    authorName: clampText(authorName || user.displayName || 'Kierowca OMSI', FIELD_LIMITS.displayName),
+    imageUrl: clampText(imageUrl, FIELD_LIMITS.imageUrl),
+    thumbUrl: clampText(thumbUrl, FIELD_LIMITS.imageUrl),
+    width,
+    height,
+    fileSizeKb,
+    vehicleBrand: clampText(input.vehicleBrand, FIELD_LIMITS.vehicleBrand),
+    vehicleModel: clampText(input.vehicleModel, FIELD_LIMITS.vehicleModel),
+    category: input.category,
+    fleetNumber: clampText(input.fleetNumber, FIELD_LIMITS.fleetNumber),
+    registration: clampText(input.registration.toUpperCase(), FIELD_LIMITS.registration),
+    operator: clampText(input.operator, FIELD_LIMITS.operator),
+    line: clampText(input.line, FIELD_LIMITS.line),
+    mapName: clampText(input.mapName, FIELD_LIMITS.mapName),
+    location: clampText(input.location, FIELD_LIMITS.location),
+    simulator: input.simulator,
+    livery: clampText(input.livery, FIELD_LIMITS.livery),
+    description: clampText(input.description, FIELD_LIMITS.description),
+    photoDate: clampText(input.photoDate || new Date().toISOString().slice(0, 10), FIELD_LIMITS.photoDate),
+    tags: sanitizeTags(input.tagsRaw),
+    ratingSum: 0,
+    ratingCount: 0,
+    commentsCount: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const path = `${PHOTOS_COL}/${photoId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, PHOTOS_COL, photoId), record);
+    batch.update(doc(db, USERS_COL, user.uid), {
+      photosCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return { ...record, createdAt: new Date(), updatedAt: new Date() };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function updatePhotoMetadata(
+  photoId: string,
+  updates: Pick<
+    PhotoRecord,
+    | 'vehicleBrand'
+    | 'vehicleModel'
+    | 'category'
+    | 'fleetNumber'
+    | 'registration'
+    | 'operator'
+    | 'line'
+    | 'mapName'
+    | 'location'
+    | 'simulator'
+    | 'livery'
+    | 'description'
+    | 'photoDate'
+    | 'tags'
+  >
+): Promise<void> {
+  const path = `${PHOTOS_COL}/${photoId}`;
+  try {
+    await updateDoc(doc(db, PHOTOS_COL, photoId), {
+      vehicleBrand: clampText(updates.vehicleBrand, FIELD_LIMITS.vehicleBrand),
+      vehicleModel: clampText(updates.vehicleModel, FIELD_LIMITS.vehicleModel),
+      category: updates.category,
+      fleetNumber: clampText(updates.fleetNumber, FIELD_LIMITS.fleetNumber),
+      registration: clampText(updates.registration.toUpperCase(), FIELD_LIMITS.registration),
+      operator: clampText(updates.operator, FIELD_LIMITS.operator),
+      line: clampText(updates.line, FIELD_LIMITS.line),
+      mapName: clampText(updates.mapName, FIELD_LIMITS.mapName),
+      location: clampText(updates.location, FIELD_LIMITS.location),
+      simulator: updates.simulator,
+      livery: clampText(updates.livery, FIELD_LIMITS.livery),
+      description: clampText(updates.description, FIELD_LIMITS.description),
+      photoDate: clampText(updates.photoDate, FIELD_LIMITS.photoDate),
+      tags: updates.tags.slice(0, FIELD_LIMITS.maxTags),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deletePhotoRecord(photo: PhotoRecord): Promise<void> {
+  const path = `${PHOTOS_COL}/${photo.id}`;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, PHOTOS_COL, photo.id));
+    if (photo.authorId) {
+      batch.update(doc(db, USERS_COL, photo.authorId), {
+        photosCount: increment(-1),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchUserRating(photoId: string, uid: string): Promise<number | null> {
+  const path = `${PHOTOS_COL}/${photoId}/ratings/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, PHOTOS_COL, photoId, 'ratings', uid));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return typeof data.value === 'number' ? data.value : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function submitPhotoRating(
+  photo: PhotoRecord,
+  user: User,
+  actorName: string,
+  newValue: number,
+  previousValue: number | null
+): Promise<{ ratingSum: number; ratingCount: number }> {
+  const intVal = Math.max(1, Math.min(5, Math.round(newValue)));
+  const path = `${PHOTOS_COL}/${photo.id}/ratings/${user.uid}`;
+  try {
+    const batch = writeBatch(db);
+    const ratingRef = doc(db, PHOTOS_COL, photo.id, 'ratings', user.uid);
+    const photoRef = doc(db, PHOTOS_COL, photo.id);
+
+    if (previousValue === null) {
+      batch.set(ratingRef, {
+        photoId: photo.id,
+        userId: user.uid,
+        value: intVal,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(photoRef, {
+        ratingSum: increment(intVal),
+        ratingCount: increment(1),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const delta = intVal - previousValue;
+      batch.update(ratingRef, {
+        value: intVal,
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(photoRef, {
+        ratingSum: increment(delta),
+        ratingCount: increment(0),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    if (photo.authorId !== user.uid && previousValue === null) {
+      const notifId = makeSafeId('ntf');
+      const notifRef = doc(db, USERS_COL, photo.authorId, 'notifications', notifId);
+      const photoTitle = clampText(
+        `${photo.vehicleModel}${photo.fleetNumber ? ` #${photo.fleetNumber}` : ''}`,
+        FIELD_LIMITS.photoTitle
+      );
+      batch.set(notifRef, {
+        id: notifId,
+        recipientId: photo.authorId,
+        actorId: user.uid,
+        actorName: clampText(actorName || 'Użytkownik', FIELD_LIMITS.displayName),
+        photoId: photo.id,
+        photoTitle,
+        type: 'rating',
+        message: clampText(
+          `${actorName || 'Użytkownik'} ocenił(a) Twoje zdjęcie na ${intVal}/5.`,
+          FIELD_LIMITS.notificationMessage
+        ),
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+    return {
+      ratingSum:
+        previousValue === null ? photo.ratingSum + intVal : photo.ratingSum + (intVal - previousValue),
+      ratingCount: previousValue === null ? photo.ratingCount + 1 : photo.ratingCount,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribePhotoComments(
+  photoId: string,
+  onData: (comments: CommentRecord[]) => void
+): () => void {
+  const path = `${PHOTOS_COL}/${photoId}/comments`;
+  const q = query(
+    collection(db, PHOTOS_COL, photoId, 'comments'),
+    where('photoId', '==', photoId),
+    orderBy('createdAt', 'desc'),
+    limit(100)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => ({ ...(d.data() as CommentRecord), id: d.id })));
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function addPhotoComment(
+  photo: PhotoRecord,
+  user: User,
+  authorName: string,
+  rawText: string
+): Promise<void> {
+  const text = clampText(rawText, FIELD_LIMITS.commentText);
+  if (!text) return;
+
+  const commentId = makeSafeId('cmt');
+  const path = `${PHOTOS_COL}/${photo.id}/comments/${commentId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, PHOTOS_COL, photo.id, 'comments', commentId), {
+      id: commentId,
+      photoId: photo.id,
+      authorId: user.uid,
+      authorName: clampText(authorName || user.displayName || 'Użytkownik', FIELD_LIMITS.displayName),
+      text,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, PHOTOS_COL, photo.id), {
+      commentsCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+
+    if (photo.authorId !== user.uid) {
+      const notifId = makeSafeId('ntf');
+      const photoTitle = clampText(
+        `${photo.vehicleModel}${photo.fleetNumber ? ` #${photo.fleetNumber}` : ''}`,
+        FIELD_LIMITS.photoTitle
+      );
+      batch.set(doc(db, USERS_COL, photo.authorId, 'notifications', notifId), {
+        id: notifId,
+        recipientId: photo.authorId,
+        actorId: user.uid,
+        actorName: clampText(authorName || 'Użytkownik', FIELD_LIMITS.displayName),
+        photoId: photo.id,
+        photoTitle,
+        type: 'comment',
+        message: clampText(
+          `${authorName || 'Użytkownik'} skomentował(a): „${text.slice(0, 120)}${text.length > 120 ? '…' : ''}”`,
+          FIELD_LIMITS.notificationMessage
+        ),
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deletePhotoComment(photoId: string, commentId: string): Promise<void> {
+  const path = `${PHOTOS_COL}/${photoId}/comments/${commentId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, PHOTOS_COL, photoId, 'comments', commentId));
+    batch.update(doc(db, PHOTOS_COL, photoId), {
+      commentsCount: increment(-1),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeUserNotifications(
+  uid: string,
+  onData: (items: NotificationRecord[]) => void
+): () => void {
+  const path = `${USERS_COL}/${uid}/notifications`;
+  const q = query(
+    collection(db, USERS_COL, uid, 'notifications'),
+    where('recipientId', '==', uid),
+    orderBy('createdAt', 'desc'),
+    limit(30)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => ({ ...(d.data() as NotificationRecord), id: d.id })));
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function markNotificationRead(uid: string, notificationId: string): Promise<void> {
+  const path = `${USERS_COL}/${uid}/notifications/${notificationId}`;
+  try {
+    await updateDoc(doc(db, USERS_COL, uid, 'notifications', notificationId), { read: true });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function markAllNotificationsRead(uid: string, ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const path = `${USERS_COL}/${uid}/notifications`;
+  try {
+    const batch = writeBatch(db);
+    for (const id of ids.slice(0, 30)) {
+      batch.update(doc(db, USERS_COL, uid, 'notifications', id), { read: true });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteNotification(uid: string, notificationId: string): Promise<void> {
+  const path = `${USERS_COL}/${uid}/notifications/${notificationId}`;
+  try {
+    await deleteDoc(doc(db, USERS_COL, uid, 'notifications', notificationId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
