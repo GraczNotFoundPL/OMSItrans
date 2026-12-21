@@ -17,7 +17,6 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { SHOWCASE_PHOTOS } from '../data/seedPhotos';
 import { CompressedImageBundle } from './imageUtils';
 import { db, handleFirestoreError, OperationType, storage } from './firebase';
 import {
@@ -100,26 +99,82 @@ export async function revokeAdminRole(targetUid: string): Promise<void> {
   }
 }
 
+const PENDING_PROFILE_KEY = 'omsitrans-pending-profile';
+
+export interface PendingRegistrationProfile {
+  uid: string;
+  displayName: string;
+  city: string;
+  favoriteMap: string;
+  favoriteVehicle: string;
+  bio: string;
+}
+
+export function savePendingRegistrationProfile(data: PendingRegistrationProfile): void {
+  try {
+    localStorage.setItem(PENDING_PROFILE_KEY, JSON.stringify(data));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readPendingRegistrationProfile(uid: string): PendingRegistrationProfile | null {
+  try {
+    const raw = localStorage.getItem(PENDING_PROFILE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingRegistrationProfile>;
+    if (parsed.uid !== uid) return null;
+    return {
+      uid,
+      displayName: typeof parsed.displayName === 'string' ? parsed.displayName : '',
+      city: typeof parsed.city === 'string' ? parsed.city : '',
+      favoriteMap: typeof parsed.favoriteMap === 'string' ? parsed.favoriteMap : '',
+      favoriteVehicle: typeof parsed.favoriteVehicle === 'string' ? parsed.favoriteVehicle : '',
+      bio: typeof parsed.bio === 'string' ? parsed.bio : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+function clearPendingRegistrationProfile(uid: string): void {
+  try {
+    const pending = readPendingRegistrationProfile(uid);
+    if (pending) localStorage.removeItem(PENDING_PROFILE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export async function ensureUserProfile(user: User): Promise<UserProfile> {
   const path = `${USERS_COL}/${user.uid}`;
   try {
     const snap = await getDoc(doc(db, USERS_COL, user.uid));
     if (snap.exists()) {
+      clearPendingRegistrationProfile(user.uid);
       return snap.data() as UserProfile;
     }
+    const pending = readPendingRegistrationProfile(user.uid);
     const newProfile: UserProfile = {
       uid: user.uid,
-      displayName: clampText(user.displayName || 'Kierowca OMSI', FIELD_LIMITS.displayName) || 'Kierowca OMSI',
+      displayName:
+        clampText(pending?.displayName || user.displayName || 'Kierowca OMSI', FIELD_LIMITS.displayName) ||
+        'Kierowca OMSI',
       photoURL: clampText(user.photoURL || '', 500),
-      bio: '',
-      favoriteMap: '',
-      favoriteVehicle: '',
+      bio: clampText(pending?.bio || '', FIELD_LIMITS.bio),
+      city: clampText(pending?.city || '', FIELD_LIMITS.city),
+      favoriteMap: clampText(pending?.favoriteMap || '', FIELD_LIMITS.favoriteMap),
+      favoriteVehicle: clampText(pending?.favoriteVehicle || '', FIELD_LIMITS.favoriteVehicle),
       role: 'user',
       photosCount: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
+    if (!user.emailVerified) {
+      return { ...newProfile, createdAt: new Date(), updatedAt: new Date() };
+    }
     await setDoc(doc(db, USERS_COL, user.uid), newProfile);
+    clearPendingRegistrationProfile(user.uid);
     return { ...newProfile, createdAt: new Date(), updatedAt: new Date() };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -141,6 +196,7 @@ export async function updateUserProfile(
   uid: string,
   updates: {
     displayName: string;
+    city: string;
     bio: string;
     favoriteMap: string;
     favoriteVehicle: string;
@@ -150,6 +206,7 @@ export async function updateUserProfile(
   try {
     await updateDoc(doc(db, USERS_COL, uid), {
       displayName: clampText(updates.displayName, FIELD_LIMITS.displayName) || 'Kierowca OMSI',
+      city: clampText(updates.city, FIELD_LIMITS.city),
       bio: clampText(updates.bio, FIELD_LIMITS.bio),
       favoriteMap: clampText(updates.favoriteMap, FIELD_LIMITS.favoriteMap),
       favoriteVehicle: clampText(updates.favoriteVehicle, FIELD_LIMITS.favoriteVehicle),
@@ -168,57 +225,6 @@ export async function fetchCommunityPhotos(maxItems = 80): Promise<PhotoRecord[]
     return snap.docs.map((d) => ({ ...(d.data() as PhotoRecord), id: d.id }));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
-  }
-}
-
-export async function seedShowcaseToFirestore(user: User, displayName: string): Promise<number> {
-  const path = PHOTOS_COL;
-  try {
-    const existing = await getDocs(query(collection(db, PHOTOS_COL), limit(1)));
-    if (!existing.empty) return 0;
-
-    const batch = writeBatch(db);
-    let created = 0;
-
-    for (const item of SHOWCASE_PHOTOS) {
-      const id = makeSafeId('omsi');
-      const refDoc = doc(db, PHOTOS_COL, id);
-      batch.set(refDoc, {
-        id,
-        authorId: user.uid,
-        authorName: clampText(displayName || user.displayName || 'Archiwum', FIELD_LIMITS.displayName),
-        imageUrl: item.imageUrl,
-        thumbUrl: item.thumbUrl,
-        width: item.width,
-        height: item.height,
-        fileSizeKb: item.fileSizeKb,
-        vehicleBrand: item.vehicleBrand,
-        vehicleModel: item.vehicleModel,
-        category: item.category,
-        fleetNumber: item.fleetNumber,
-        registration: item.registration,
-        operator: item.operator,
-        line: item.line,
-        mapName: item.mapName,
-        location: item.location,
-        simulator: item.simulator,
-        livery: item.livery,
-        description: item.description,
-        photoDate: item.photoDate,
-        tags: item.tags.slice(0, FIELD_LIMITS.maxTags),
-        ratingSum: 0,
-        ratingCount: 0,
-        commentsCount: 0,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      created += 1;
-    }
-
-    await batch.commit();
-    return created;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 

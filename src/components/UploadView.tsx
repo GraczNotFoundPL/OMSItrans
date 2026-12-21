@@ -150,14 +150,14 @@ export function UploadView({
           Dodaj screen do galerii
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-400">
-          Zaloguj się kontem Google, aby przesyłać zrzuty ekranu z OMSI 2 i OpenOMSI, opisywać tabor oraz otrzymywać powiadomienia o ocenach i komentarzach.
+          Zaloguj się przez e-mail i hasło lub Google, aby przesyłać zrzuty ekranu z OMSI 2 i OpenOMSI, opisywać tabor oraz otrzymywać powiadomienia.
         </p>
         <button
           type="button"
           onClick={onSignIn}
           className="px-5 py-2.5 rounded-lg bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 text-sm font-semibold hover:bg-slate-800 dark:hover:bg-amber-400 transition-colors"
         >
-          Zaloguj się przez Google
+          Zaloguj się
         </button>
       </div>
     );

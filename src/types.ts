@@ -10,7 +10,7 @@ export type SimulatorVersion = 'OMSI 2' | 'OpenOMSI';
 
 export type NotificationType = 'comment' | 'rating';
 
-export type AppView = 'gallery' | 'vehicles' | 'maps' | 'ranking' | 'upload' | 'profile' | 'photo' | 'admin';
+export type AppView = 'gallery' | 'vehicles' | 'maps' | 'ranking' | 'upload' | 'profile' | 'photo' | 'admin' | 'register';
 
 export interface AdminEntry {
   uid: string;
@@ -26,6 +26,7 @@ export interface UserProfile {
   bio: string;
   favoriteMap: string;
   favoriteVehicle: string;
+  city?: string;
   role: 'user';
   photosCount: number;
   createdAt?: unknown;

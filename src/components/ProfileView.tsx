@@ -18,6 +18,7 @@ interface ProfileViewProps {
   onOpenAdmin: () => void;
   onProfileUpdated: (profile: UserProfile) => void;
   onSignIn: () => void;
+  onOpenRegister: () => void;
   onSignOut: () => void;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }
@@ -34,6 +35,7 @@ export function ProfileView({
   onOpenAdmin,
   onProfileUpdated,
   onSignIn,
+  onOpenRegister,
   onSignOut,
   onNotify,
 }: ProfileViewProps) {
@@ -46,6 +48,7 @@ export function ProfileView({
   const [saving, setSaving] = useState(false);
 
   const [displayName, setDisplayName] = useState('');
+  const [city, setCity] = useState('');
   const [bio, setBio] = useState('');
   const [favoriteMap, setFavoriteMap] = useState('');
   const [favoriteVehicle, setFavoriteVehicle] = useState('');
@@ -59,6 +62,7 @@ export function ProfileView({
     if (isOwnProfile && currentProfile) {
       setProfile(currentProfile);
       setDisplayName(currentProfile.displayName);
+      setCity(currentProfile.city || '');
       setBio(currentProfile.bio);
       setFavoriteMap(currentProfile.favoriteMap);
       setFavoriteVehicle(currentProfile.favoriteVehicle);
@@ -86,13 +90,22 @@ export function ProfileView({
         <p className="text-sm text-slate-600 dark:text-slate-400">
           Zaloguj się, aby zarządzać swoimi screenami, ulubionymi mapami oraz powiadomieniami.
         </p>
-        <button
-          type="button"
-          onClick={onSignIn}
-          className="px-5 py-2.5 rounded-lg bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 text-sm font-semibold hover:bg-slate-800 dark:hover:bg-amber-400 transition-colors"
-        >
-          Zaloguj się przez Google
-        </button>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={onSignIn}
+            className="px-5 py-2.5 rounded-lg bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 text-sm font-semibold hover:bg-slate-800 dark:hover:bg-amber-400 transition-colors"
+          >
+            Zaloguj się
+          </button>
+          <button
+            type="button"
+            onClick={onOpenRegister}
+            className="px-5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+          >
+            Załóż konto
+          </button>
+        </div>
       </div>
     );
   }
@@ -108,6 +121,7 @@ export function ProfileView({
     try {
       await updateUserProfile(currentUser.uid, {
         displayName,
+        city,
         bio,
         favoriteMap,
         favoriteVehicle,
@@ -115,6 +129,7 @@ export function ProfileView({
       const updated: UserProfile = {
         ...profile,
         displayName: displayName.trim() || 'Kierowca OMSI',
+        city: city.trim(),
         bio: bio.trim(),
         favoriteMap: favoriteMap.trim(),
         favoriteVehicle: favoriteVehicle.trim(),
@@ -168,6 +183,14 @@ export function ProfileView({
                   ·
                 </span>
                 Średnia ocen {formatAverageRating(totalRatingSum, totalRatings)}
+                {profile?.city && (
+                  <>
+                    <span className="mx-1.5 text-slate-300 dark:text-slate-700" aria-hidden="true">
+                      ·
+                    </span>
+                    {profile.city}
+                  </>
+                )}
                 {profile?.favoriteMap && (
                   <>
                     <span className="mx-1.5 text-slate-300 dark:text-slate-700" aria-hidden="true">
@@ -246,6 +269,18 @@ export function ProfileView({
                 onChange={(e) => setDisplayName(e.target.value)}
                 maxLength={FIELD_LIMITS.displayName}
                 required
+                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0D11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                Miejscowość / region
+              </span>
+              <input
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                maxLength={FIELD_LIMITS.city}
+                placeholder="np. Warszawa"
                 className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0D11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
               />
             </label>

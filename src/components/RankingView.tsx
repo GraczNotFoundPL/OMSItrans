@@ -125,8 +125,16 @@ export function RankingView({
         </p>
       </div>
 
+      {photos.length === 0 && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] py-14 px-6 text-center text-sm text-slate-500 dark:text-slate-400">
+          Ranking pojawi się automatycznie po dodaniu pierwszych screenów przez społeczność.
+        </div>
+      )}
+
       {/* Top 3 Podium */}
-      <section aria-label="Najwyżej oceniane zdjęcia" className="space-y-4">
+      {photos.length > 0 && (
+        <>
+          <section aria-label="Najwyżej oceniane zdjęcia" className="space-y-4">
         <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
           <Trophy className="h-4 w-4 text-amber-500" aria-hidden="true" />
           Podium ocen
@@ -309,6 +317,8 @@ export function RankingView({
           </div>
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }

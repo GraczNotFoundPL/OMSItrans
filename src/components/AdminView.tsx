@@ -1,6 +1,5 @@
 import { User } from 'firebase/auth';
 import {
-  Database,
   ExternalLink,
   Search,
   Shield,
@@ -23,12 +22,9 @@ interface AdminViewProps {
   user: User | null;
   isAdmin: boolean;
   photos: PhotoRecord[];
-  usingShowcase: boolean;
-  seedingBusy: boolean;
   onSignIn: () => void;
   onOpenPhoto: (id: string) => void;
   onPhotoDeleted: (id: string) => void;
-  onSeedShowcase: () => void;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }
 
@@ -36,12 +32,9 @@ export function AdminView({
   user,
   isAdmin,
   photos,
-  usingShowcase,
-  seedingBusy,
   onSignIn,
   onOpenPhoto,
   onPhotoDeleted,
-  onSeedShowcase,
   onNotify,
 }: AdminViewProps) {
   const [tab, setTab] = useState<'photos' | 'users'>('photos');
@@ -179,23 +172,12 @@ export function AdminView({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
         <div>
           <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
-            Logowanie Google zweryfikowane · {user.email}
+            Logowanie zweryfikowane · {user.email}
           </p>
           <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Panel administratora
           </h1>
         </div>
-        {usingShowcase && (
-          <button
-            type="button"
-            disabled={seedingBusy}
-            onClick={onSeedShowcase}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50 transition-colors whitespace-nowrap"
-          >
-            <Database className="h-3.5 w-3.5" aria-hidden="true" />
-            {seedingBusy ? 'Importowanie…' : 'Zaimportuj przykładowe screeny'}
-          </button>
-        )}
       </div>
 
       {/* Summary metrics */}

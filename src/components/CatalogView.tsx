@@ -56,6 +56,13 @@ export function CatalogView({ mode, photos, onSelect }: CatalogViewProps) {
         </p>
       </div>
 
+      {groups.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] py-14 px-6 text-center text-sm text-slate-500 dark:text-slate-400">
+          {mode === 'vehicles'
+            ? 'Brak pojazdów w katalogu. Dodaj pierwszy screen, aby pojawiła się jego marka.'
+            : 'Brak map w katalogu. Dodaj pierwszy screen, aby pojawiła się nazwa mapy.'}
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
         {groups.map((group, idx) => (
           <button
@@ -103,6 +110,7 @@ export function CatalogView({ mode, photos, onSelect }: CatalogViewProps) {
           </button>
         ))}
       </div>
+      )}
     </div>
   );
 }

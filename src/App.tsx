@@ -1,11 +1,10 @@
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import { onAuthStateChanged, sendEmailVerification, signOut, User } from 'firebase/auth';
 import {
   ArrowRight,
   Bell,
   Bookmark,
   ChevronLeft,
   ChevronRight,
-  Database,
   LayoutGrid,
   List,
   MessageSquare,
@@ -20,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminView } from './components/AdminView';
+import { AuthModal } from './components/AuthModal';
 import { CatalogView } from './components/CatalogView';
 import { FastImage } from './components/FastImage';
 import { Header } from './components/Header';
@@ -27,10 +27,10 @@ import { NotificationsPanel } from './components/NotificationsPanel';
 import { PhotoDetailView } from './components/PhotoDetailView';
 import { ProfileView } from './components/ProfileView';
 import { RankingView } from './components/RankingView';
+import { RegisterView } from './components/RegisterView';
 import { UploadView } from './components/UploadView';
-import { SHOWCASE_PHOTOS } from './data/seedPhotos';
 import { loadFavoriteIds, saveFavoriteIds } from './lib/favorites';
-import { auth, googleProvider, testConnection } from './lib/firebase';
+import { auth, testConnection } from './lib/firebase';
 import {
   checkIsAdmin,
   deleteNotification,
@@ -38,7 +38,6 @@ import {
   fetchCommunityPhotos,
   markAllNotificationsRead,
   markNotificationRead,
-  seedShowcaseToFirestore,
   subscribeUserNotifications,
 } from './lib/firestoreApi';
 import {
@@ -71,6 +70,7 @@ function parseHash(): ParsedRoute {
   if (segment === 'mapy') return { view: 'maps', param: null };
   if (segment === 'ranking') return { view: 'ranking', param: null };
   if (segment === 'dodaj') return { view: 'upload', param: null };
+  if (segment === 'rejestracja') return { view: 'register', param: null };
   if (segment === 'profil') return { view: 'profile', param: param || null };
   if (segment === 'admin') return { view: 'admin', param: null };
   if (segment === 'zdjecie' && param) return { view: 'photo', param };
@@ -87,6 +87,8 @@ function buildHash(view: AppView, param?: string | null): string {
       return '#/ranking';
     case 'upload':
       return '#/dodaj';
+    case 'register':
+      return '#/rejestracja';
     case 'admin':
       return '#/admin';
     case 'profile':
@@ -108,10 +110,10 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
   const [communityPhotos, setCommunityPhotos] = useState<PhotoRecord[]>([]);
   const [photosLoading, setPhotosLoading] = useState(true);
-  const [seedingBusy, setSeedingBusy] = useState(false);
 
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -239,12 +241,39 @@ export default function App() {
     }
   };
 
-  const handleSignIn = async () => {
+  const handleSignIn = () => {
+    setAuthModalOpen(true);
+  };
+
+  const handleResendVerification = async () => {
+    if (!auth.currentUser) return;
     try {
-      await signInWithPopup(auth, googleProvider);
-      notify('Zalogowano pomyślnie.');
+      await sendEmailVerification(auth.currentUser);
+      notify('Wysłaliśmy ponownie link weryfikacyjny na Twój e-mail.');
     } catch {
-      notify('Logowanie zostało przerwane lub nie powiodło się.', 'error');
+      notify('Nie udało się wysłać linku. Odczekaj chwilę.', 'error');
+    }
+  };
+
+  const handleRefreshVerification = async () => {
+    if (!auth.currentUser) return;
+    try {
+      await auth.currentUser.reload();
+      const refreshed = auth.currentUser;
+      setUser(refreshed);
+      if (refreshed.emailVerified) {
+        const [p, adminFlag] = await Promise.all([
+          ensureUserProfile(refreshed),
+          checkIsAdmin(refreshed).catch(() => false),
+        ]);
+        setProfile(p);
+        setIsAdmin(adminFlag);
+        notify('Adres e-mail zweryfikowany! Pełny dostęp aktywny.');
+      } else {
+        notify('E-mail nie został jeszcze potwierdzony. Sprawdź skrzynkę i folder spam.', 'info');
+      }
+    } catch {
+      notify('Nie udało się odświeżyć statusu konta.', 'error');
     }
   };
 
@@ -278,33 +307,7 @@ export default function App() {
     }
   };
 
-  const handleSeedShowcase = async () => {
-    if (!user) {
-      void handleSignIn();
-      return;
-    }
-    setSeedingBusy(true);
-    try {
-      const count = await seedShowcaseToFirestore(user, profile?.displayName || user.displayName || 'Archiwum');
-      if (count > 0) {
-        notify(`Zaimportowano ${count} przykładowych screenów do bazy.`);
-        await loadPhotos();
-      } else {
-        notify('Baza zawiera już zdjęcia.');
-      }
-    } catch {
-      notify('Nie udało się zaimportować przykładów.', 'error');
-    } finally {
-      setSeedingBusy(false);
-    }
-  };
-
-  // Show live community photos when present, otherwise show bundled Polish showcase archive
-  const usingShowcase = communityPhotos.length === 0;
-  const allPhotos = useMemo(
-    () => (communityPhotos.length > 0 ? communityPhotos : SHOWCASE_PHOTOS),
-    [communityPhotos]
-  );
+  const allPhotos = communityPhotos;
 
   const availableBrands = useMemo(
     () => Array.from(new Set(allPhotos.map((p) => p.vehicleBrand))).sort((a, b) => a.localeCompare(b, 'pl')),
@@ -460,24 +463,13 @@ export default function App() {
               </button>
             )}
 
-            {usingShowcase && user && (
-              <button
-                type="button"
-                disabled={seedingBusy}
-                onClick={() => void handleSeedShowcase()}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap disabled:opacity-50"
-              >
-                <Database className="h-3.5 w-3.5" aria-hidden="true" />
-                {seedingBusy ? 'Importowanie…' : 'Zaimportuj przykłady'}
-              </button>
-            )}
-
             <button
               type="button"
               onClick={openRandomPhoto}
+              disabled={allPhotos.length === 0}
               title="Losowe zdjęcie"
               aria-label="Otwórz losowe zdjęcie"
-              className="inline-flex items-center justify-center p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[36px] min-w-[36px]"
+              className="inline-flex items-center justify-center p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors min-h-[36px] min-w-[36px]"
             >
               <Shuffle className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -524,6 +516,32 @@ export default function App() {
       </div>
 
       {/* Main Content */}
+      {user && !user.emailVerified && (
+        <div className="border-b border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30">
+          <div className="mx-auto max-w-7xl px-4 py-2.5 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+            <span>
+              Potwierdź swój adres e-mail ({user.email}), aby dodawać zdjęcia, oceny i komentarze.
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleResendVerification()}
+                className="font-semibold underline hover:no-underline"
+              >
+                Wyślij link ponownie
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleRefreshVerification()}
+                className="px-2.5 py-1 rounded-md bg-amber-600 text-white font-semibold hover:bg-amber-700"
+              >
+                Sprawdź ponownie
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <main
         key={`${route.view}:${route.param || ''}`}
         className="animate-view-enter mx-auto w-full max-w-7xl flex-1 px-4 pt-6 sm:px-6 lg:px-8"
@@ -951,20 +969,36 @@ export default function App() {
                 ))}
               </div>
             ) : filteredPhotos.length === 0 ? (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] py-16 px-4 text-center space-y-3">
-                <p className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-                  Brak zdjęć pasujących do filtrów
+              <div className="animate-fade-up rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] py-20 px-6 text-center space-y-4">
+                <p className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
+                  {allPhotos.length === 0
+                    ? 'Galeria czeka na pierwszy screen'
+                    : 'Brak zdjęć pasujących do filtrów'}
                 </p>
-                <p className="text-sm text-slate-500 dark:text-slate-400">
-                  Zmień kryteria wyszukiwania albo dodaj pierwszy screen z tego pojazdu lub mapy.
+                <p className="mx-auto max-w-md text-sm text-slate-500 dark:text-slate-400">
+                  {allPhotos.length === 0
+                    ? 'Usunęliśmy przykładowe zdjęcia. Zaloguj się i wrzuć swój pierwszy zrzut ekranu z OMSI 2 lub OpenOMSI.'
+                    : 'Zmień kryteria wyszukiwania albo dodaj pierwszy screen z tego pojazdu lub mapy.'}
                 </p>
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="mt-2 px-4 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold"
-                >
-                  Pokaż wszystkie zdjęcia
-                </button>
+                <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+                  {allPhotos.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => navigate('upload')}
+                      className="px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"
+                    >
+                      Dodaj pierwszy screen
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold"
+                    >
+                      Pokaż wszystkie zdjęcia
+                    </button>
+                  )}
+                </div>
               </div>
             ) : viewMode === 'list' ? (
               <section
@@ -1188,7 +1222,19 @@ export default function App() {
             onOpenAdmin={() => navigate('admin')}
             onProfileUpdated={(updated) => setProfile(updated)}
             onSignIn={() => void handleSignIn()}
+            onOpenRegister={() => navigate('register')}
             onSignOut={() => void handleSignOut()}
+            onNotify={notify}
+          />
+        )}
+
+        {route.view === 'register' && (
+          <RegisterView
+            isSignedIn={Boolean(user)}
+            onOpenLogin={() => void handleSignIn()}
+            onGoGallery={() => navigate('gallery')}
+            onGoProfile={() => navigate('profile')}
+            onRegistered={(msg) => notify(msg)}
             onNotify={notify}
           />
         )}
@@ -1198,12 +1244,9 @@ export default function App() {
             user={user}
             isAdmin={isAdmin}
             photos={allPhotos}
-            usingShowcase={usingShowcase}
-            seedingBusy={seedingBusy}
             onSignIn={() => void handleSignIn()}
             onOpenPhoto={(id) => navigate('photo', id)}
             onPhotoDeleted={(id) => setCommunityPhotos((prev) => prev.filter((p) => p.id !== id))}
-            onSeedShowcase={() => void handleSeedShowcase()}
             onNotify={notify}
           />
         )}
@@ -1300,6 +1343,15 @@ export default function App() {
             <button type="button" onClick={() => navigate('upload')} className="hover:text-slate-900 dark:hover:text-slate-100">
               Dodaj
             </button>
+            {!user && (
+              <button
+                type="button"
+                onClick={() => navigate('register')}
+                className="hover:text-slate-900 dark:hover:text-slate-100"
+              >
+                Rejestracja
+              </button>
+            )}
           </div>
         </div>
       </footer>
@@ -1327,6 +1379,13 @@ export default function App() {
           if (!user) return;
           void deleteNotification(user.uid, id);
         }}
+      />
+
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onOpenRegister={() => navigate('register')}
+        onSuccess={(msg) => notify(msg)}
       />
 
       {/* Non-intrusive inline toast */}

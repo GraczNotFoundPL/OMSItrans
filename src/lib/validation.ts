@@ -2,6 +2,7 @@ export const FIELD_LIMITS = {
   id: 128,
   displayName: 60,
   bio: 300,
+  city: 60,
   favoriteMap: 80,
   favoriteVehicle: 80,
   imageUrl: 600,
