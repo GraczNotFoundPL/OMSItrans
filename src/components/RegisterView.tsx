@@ -313,11 +313,11 @@ export function RegisterView({
               Rejestracja użytkownika
             </p>
             <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-slate-100 text-balance leading-[1.1]">
-              Dołącz do archiwum OMSItrans
+              Załóż konto w OMSItrans
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 max-w-[46ch]">
-              Wypełnij krótki formularz w stylu klasycznych galerii transportowych, aby wrzucać
-              screeny z OMSI 2 i OpenOMSI, opisywać tabor oraz komentować zdjęcia społeczności.
+              Dodawaj własne screeny z OMSI 2 i OpenOMSI, opisuj tabor, oceniaj zdjęcia i komentuj
+              wpisy innych graczy.
             </p>
           </div>
 
