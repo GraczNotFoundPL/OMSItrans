@@ -73,6 +73,8 @@ export type AppView =
   | 'vehicles'
   | 'vehicle'
   | 'maps'
+  | 'collections'
+  | 'collection'
   | 'ranking'
   | 'upload'
   | 'profile'
@@ -80,12 +82,58 @@ export type AppView =
   | 'admin'
   | 'register';
 
+export interface CollectionRecord {
+  id: string;
+  title: string;
+  description: string;
+  coverUrl: string;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface AdminEntry {
   uid: string;
   displayName: string;
   grantedBy: string;
   createdAt?: unknown;
 }
+
+export type RankColor = 'amber' | 'sky' | 'emerald' | 'rose' | 'violet' | 'slate';
+
+export interface RankPreset {
+  label: string;
+  color: RankColor;
+}
+
+export const RANK_COLOR_LABELS: Record<RankColor, string> = {
+  amber: 'Bursztynowy',
+  sky: 'Niebieski',
+  emerald: 'Szmaragdowy',
+  rose: 'Czerwony',
+  violet: 'Fioletowy',
+  slate: 'Grafitowy',
+};
+
+export const RANK_COLOR_STYLES: Record<RankColor, string> = {
+  amber: 'border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300',
+  sky: 'border-sky-300 dark:border-sky-700/70 bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300',
+  emerald: 'border-emerald-300 dark:border-emerald-700/70 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300',
+  rose: 'border-rose-300 dark:border-rose-700/70 bg-rose-50 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300',
+  violet: 'border-violet-300 dark:border-violet-700/70 bg-violet-50 dark:bg-violet-500/15 text-violet-800 dark:text-violet-300',
+  slate: 'border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300',
+};
+
+export const RANK_PRESETS: RankPreset[] = [
+  { label: 'Właściciel', color: 'amber' },
+  { label: 'Administrator', color: 'rose' },
+  { label: 'Moderator', color: 'violet' },
+  { label: 'Redaktor', color: 'sky' },
+  { label: 'Twórca dodatków', color: 'emerald' },
+  { label: 'Fotograf', color: 'amber' },
+  { label: 'Kierowca VIP', color: 'emerald' },
+  { label: 'Zaufany użytkownik', color: 'sky' },
+];
 
 export interface UserProfile {
   uid: string;
@@ -96,6 +144,12 @@ export interface UserProfile {
   favoriteVehicle: string;
   city?: string;
   role: 'user';
+  customRank?: string;
+  rankColor?: RankColor;
+  banned?: boolean;
+  bannedUntil?: string;
+  bannedUntilMs?: number;
+  banReason?: string;
   photosCount: number;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -127,6 +181,9 @@ export interface PhotoRecord {
   ratingSum: number;
   ratingCount: number;
   commentsCount: number;
+  featured?: boolean;
+  featuredLabel?: string;
+  collectionIds?: string[];
   createdAt?: unknown;
   updatedAt?: unknown;
   isDemoShowcase?: boolean;

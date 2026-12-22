@@ -1,6 +1,7 @@
 import { User } from 'firebase/auth';
 import {
   ArrowLeft,
+  Ban,
   Bookmark,
   BusFront,
   Check,
@@ -9,10 +10,12 @@ import {
   Copy,
   CornerDownRight,
   Flag,
+  FolderHeart,
   Maximize2,
   Pencil,
   Send,
   Share2,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -23,6 +26,8 @@ import {
   deletePhotoRecord,
   fetchFullPhotoUrl,
   fetchUserRating,
+  setPhotoCollections,
+  setPhotoFeatured,
   submitPhotoRating,
   submitReport,
   subscribePhotoComments,
@@ -33,19 +38,23 @@ import {
   FIELD_LIMITS,
   formatPolishDate,
   formatRelativeTime,
+  isUserBanned,
   sanitizeTags,
 } from '../lib/validation';
 import {
   CATEGORY_LABELS,
+  CollectionRecord,
   CommentRecord,
   PhotoRecord,
   REPORT_REASON_LABELS,
   ReportReason,
   ReportTargetType,
   SimulatorVersion,
+  UserProfile,
   VehicleCategory,
 } from '../types';
 import { FastImage } from './FastImage';
+import { RankBadge } from './RankBadge';
 import { StarRating } from './StarRating';
 import { UploadPrefill } from './UploadView';
 import { VehicleCopyPicker } from './VehicleCopyPicker';
@@ -54,6 +63,9 @@ interface PhotoDetailViewProps {
   photo: PhotoRecord;
   allPhotos: PhotoRecord[];
   relatedPhotos: PhotoRecord[];
+  collections?: CollectionRecord[];
+  usersById?: Record<string, UserProfile>;
+  currentProfile?: UserProfile | null;
   isFavorite: boolean;
   user: User | null;
   isAdmin: boolean;
@@ -64,6 +76,7 @@ interface PhotoDetailViewProps {
   onPrev: () => void;
   onNext: () => void;
   onOpenPhoto: (id: string) => void;
+  onOpenCollection?: (collectionId: string) => void;
   onToggleFavorite: (id: string) => void;
   onSignIn: () => void;
   onFilterByVehicle: (brand: string) => void;
@@ -80,6 +93,9 @@ export function PhotoDetailView({
   photo,
   allPhotos,
   relatedPhotos,
+  collections = [],
+  usersById = {},
+  currentProfile,
   isFavorite,
   user,
   isAdmin,
@@ -90,6 +106,7 @@ export function PhotoDetailView({
   onPrev,
   onNext,
   onOpenPhoto,
+  onOpenCollection,
   onToggleFavorite,
   onSignIn,
   onFilterByVehicle,
@@ -122,9 +139,17 @@ export function PhotoDetailView({
   const [reportReason, setReportReason] = useState<ReportReason>('spam');
   const [reportDetails, setReportDetails] = useState('');
   const [reportBusy, setReportBusy] = useState(false);
+  const [collectionsPickerOpen, setCollectionsPickerOpen] = useState(false);
+  const [adminBusy, setAdminBusy] = useState(false);
   const commentInputRef = useRef<HTMLTextAreaElement>(null);
 
   const vehicleKey = useMemo(() => getVehicleKey(photo), [photo]);
+  const bannedActive = isUserBanned(currentProfile);
+  const assignedCollections = useMemo(() => {
+    const ids = new Set(photo.collectionIds || []);
+    return collections.filter((c) => ids.has(c.id));
+  }, [collections, photo.collectionIds]);
+  const authorProfile = usersById[photo.authorId];
 
   const [editModel, setEditModel] = useState(photo.vehicleModel);
   const [editBrand, setEditBrand] = useState(photo.vehicleBrand);
@@ -229,6 +254,10 @@ export function PhotoDetailView({
     }
     if (!user) {
       onSignIn();
+      return;
+    }
+    if (bannedActive) {
+      onNotify('Twoje konto ma zablokowaną możliwość oceniania zdjęć.', 'error');
       return;
     }
     setRatingBusy(true);
@@ -385,6 +414,45 @@ export function PhotoDetailView({
       onNotify('Zdjęcie zostało usunięte.');
     } catch {
       onNotify('Nie udało się usunąć zdjęcia.', 'error');
+    }
+  };
+
+  const handleToggleFeatured = async () => {
+    setAdminBusy(true);
+    try {
+      const next = !photo.featured;
+      const saved = await setPhotoFeatured(photo.id, next, 'Zdjęcie tygodnia');
+      onPhotoUpdated({
+        ...photo,
+        featured: saved.featured,
+        featuredLabel: saved.featuredLabel,
+      });
+      onNotify(
+        saved.featured
+          ? 'Zdjęcie zostało wyróżnione jako Zdjęcie tygodnia.'
+          : 'Cofnięto wyróżnienie zdjęcia.'
+      );
+    } catch {
+      onNotify('Nie udało się zmienić wyróżnienia zdjęcia.', 'error');
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
+  const handleToggleCollection = async (colId: string) => {
+    setAdminBusy(true);
+    try {
+      const currentIds = photo.collectionIds || [];
+      const nextIds = currentIds.includes(colId)
+        ? currentIds.filter((id) => id !== colId)
+        : [...currentIds, colId];
+      const savedIds = await setPhotoCollections(photo.id, nextIds);
+      onPhotoUpdated({ ...photo, collectionIds: savedIds });
+      onNotify('Zaktualizowano kolekcje tematyczne zdjęcia.');
+    } catch {
+      onNotify('Nie udało się zaktualizować kolekcji zdjęcia.', 'error');
+    } finally {
+      setAdminBusy(false);
     }
   };
 
@@ -586,44 +654,90 @@ export function PhotoDetailView({
                     </span>
                   )}
                 </h1>
+                {photo.featured && (
+                  <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
+                    <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" aria-hidden="true" />
+                    {photo.featuredLabel || 'Zdjęcie tygodnia'}
+                  </p>
+                )}
               </div>
 
-              {isOwner && (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditing((v) => !v)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                  >
-                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                    {editing ? 'Anuluj' : 'Edytuj'}
-                  </button>
-                  {!confirmDelete ? (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDelete(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 text-xs font-medium text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      Usuń
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-1.5">
+              {(isOwner || (isAdmin && !photo.isDemoShowcase)) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {isAdmin && !photo.isDemoShowcase && (
+                    <>
                       <button
                         type="button"
-                        onClick={handleDeletePhoto}
-                        className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors"
+                        disabled={adminBusy}
+                        onClick={() => void handleToggleFeatured()}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors disabled:opacity-50 ${
+                          photo.featured
+                            ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
                       >
-                        Potwierdź
+                        <Star
+                          className={`h-3.5 w-3.5 ${photo.featured ? 'fill-current' : ''}`}
+                          aria-hidden="true"
+                        />
+                        {photo.featured ? 'Wyróżnione' : 'Wyróżnij'}
                       </button>
+
+                      {collections.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setCollectionsPickerOpen((v) => !v)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                            collectionsPickerOpen
+                              ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <FolderHeart className="h-3.5 w-3.5" aria-hidden="true" />
+                          Tematy
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                  {isOwner && (
+                    <>
                       <button
                         type="button"
-                        onClick={() => setConfirmDelete(false)}
-                        className="px-2.5 py-1.5 rounded-lg text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+                        onClick={() => setEditing((v) => !v)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                       >
-                        Nie
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        {editing ? 'Anuluj' : 'Edytuj'}
                       </button>
-                    </div>
+                      {!confirmDelete ? (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 text-xs font-medium text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Usuń
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleDeletePhoto}
+                            className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors"
+                          >
+                            Potwierdź
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDelete(false)}
+                            className="px-2.5 py-1.5 rounded-lg text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+                          >
+                            Nie
+                          </button>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}
@@ -633,6 +747,58 @@ export function PhotoDetailView({
               <p className="mt-4 text-sm sm:text-[15px] leading-relaxed text-slate-700 dark:text-slate-300 max-w-[68ch]">
                 {photo.description}
               </p>
+            )}
+
+            {/* Thematic Collections (Zdjęcie tematyczne) shown right below the description */}
+            {assignedCollections.length > 0 && (
+              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-medium text-slate-500 dark:text-slate-400">
+                  <FolderHeart className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                  Zdjęcie tematyczne:
+                </span>
+                {assignedCollections.map((col) => (
+                  <button
+                    key={col.id}
+                    type="button"
+                    onClick={() => onOpenCollection?.(col.id)}
+                    className="rounded-md border border-amber-300/80 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 transition-colors"
+                  >
+                    {col.title}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {collectionsPickerOpen && isAdmin && collections.length > 0 && (
+              <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0D11] p-4 space-y-2.5">
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Przypisz zdjęcie do kolekcji tematycznych:
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {collections.map((col) => {
+                    const checked = (photo.collectionIds || []).includes(col.id);
+                    return (
+                      <label
+                        key={col.id}
+                        className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
+                          checked
+                            ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          disabled={adminBusy}
+                          checked={checked}
+                          onChange={() => void handleToggleCollection(col.id)}
+                          className="h-3.5 w-3.5 rounded accent-amber-600"
+                        />
+                        {col.title}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
             )}
 
             {photo.tags.length > 0 && (
@@ -660,6 +826,8 @@ export function PhotoDetailView({
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {photo.isDemoShowcase
                   ? 'Wpis pokazowy — dodaj własny lub zaimportuj archiwum do bazy.'
+                  : bannedActive
+                  ? 'Konto zablokowane — ocenianie jest wyłączone.'
                   : user
                   ? 'Kliknij gwiazdkę, aby ocenić kadr i kompozycję.'
                   : 'Zaloguj się, aby oddać głos.'}
@@ -670,7 +838,7 @@ export function PhotoDetailView({
               ratingCount={photo.ratingCount}
               userRating={userRating}
               interactive
-              disabled={ratingBusy}
+              disabled={ratingBusy || bannedActive}
               onRate={handleRate}
             />
           </div>
@@ -879,7 +1047,16 @@ export function PhotoDetailView({
               </span>
             </h2>
 
-            {user && !photo.isDemoShowcase ? (
+            {user && bannedActive ? (
+              <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 flex items-start gap-2.5 text-xs text-rose-800 dark:text-rose-200">
+                <Ban className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  Dodawanie komentarzy jest zablokowane dla tego konta
+                  {currentProfile?.bannedUntil ? ` do ${currentProfile.bannedUntil}` : ' bezterminowo'}.
+                  {currentProfile?.banReason ? ` Powód: ${currentProfile.banReason}` : ''}
+                </span>
+              </div>
+            ) : user && !photo.isDemoShowcase ? (
               <form onSubmit={handleCommentSubmit} className="space-y-2.5">
                 {replyTarget && (
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
@@ -967,6 +1144,13 @@ export function PhotoDetailView({
                             >
                               {root.authorName}
                             </button>
+                            {usersById[root.authorId]?.customRank && (
+                              <RankBadge
+                                rank={usersById[root.authorId].customRank}
+                                color={usersById[root.authorId].rankColor}
+                                size="xs"
+                              />
+                            )}
                             {root.replyToAuthorName && (
                               <span className="text-slate-500 dark:text-slate-400">
                                 do @{root.replyToAuthorName}
@@ -1044,6 +1228,13 @@ export function PhotoDetailView({
                                     >
                                       {reply.authorName}
                                     </button>
+                                    {usersById[reply.authorId]?.customRank && (
+                                      <RankBadge
+                                        rank={usersById[reply.authorId].customRank}
+                                        color={usersById[reply.authorId].rankColor}
+                                        size="xs"
+                                      />
+                                    )}
                                     {reply.replyToAuthorName && (
                                       <span className="text-[11px] text-amber-700 dark:text-amber-400">
                                         @{reply.replyToAuthorName}
@@ -1143,7 +1334,7 @@ export function PhotoDetailView({
             ))}
             <div className="grid grid-cols-12 gap-3 px-5 py-3 items-baseline">
               <dt className="col-span-5 text-xs text-slate-500 dark:text-slate-400">Autor</dt>
-              <dd className="col-span-7 text-xs sm:text-[13px] font-medium text-slate-900 dark:text-slate-100">
+              <dd className="col-span-7 text-xs sm:text-[13px] font-medium text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-1.5">
                 {photo.isDemoShowcase ? (
                   <span>{photo.authorName}</span>
                 ) : (
@@ -1154,6 +1345,13 @@ export function PhotoDetailView({
                   >
                     {photo.authorName}
                   </button>
+                )}
+                {authorProfile?.customRank && (
+                  <RankBadge
+                    rank={authorProfile.customRank}
+                    color={authorProfile.rankColor}
+                    size="xs"
+                  />
                 )}
               </dd>
             </div>

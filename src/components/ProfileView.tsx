@@ -1,12 +1,13 @@
 import { User } from 'firebase/auth';
-import { Bell, Camera, Loader2, LogOut, Shield, Trash2 } from 'lucide-react';
+import { Ban, Bell, Camera, Loader2, LogOut, Shield, Star, Trash2 } from 'lucide-react';
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import { uploadBlobToCloudinary } from '../lib/cloudinary';
 import { fetchUserProfile, updateUserProfile } from '../lib/firestoreApi';
 import { compressAvatar } from '../lib/imageUtils';
-import { FIELD_LIMITS, formatAverageRating } from '../lib/validation';
+import { FIELD_LIMITS, formatAverageRating, isUserBanned } from '../lib/validation';
 import { PhotoRecord, UserProfile } from '../types';
 import { FastImage } from './FastImage';
+import { RankBadge } from './RankBadge';
 
 interface ProfileViewProps {
   viewedUid: string | null;
@@ -115,8 +116,10 @@ export function ProfileView({
   }
 
   const userPhotos = photos.filter((p) => p.authorId === targetUid && !p.isDemoShowcase);
+  const featuredCount = userPhotos.filter((p) => p.featured).length;
   const totalRatings = userPhotos.reduce((acc, p) => acc + p.ratingCount, 0);
   const totalRatingSum = userPhotos.reduce((acc, p) => acc + p.ratingSum, 0);
+  const bannedActive = isUserBanned(profile);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -282,11 +285,26 @@ export function ProfileView({
             </div>
 
             <div className="min-w-0">
-              <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                {shownName}
-              </h1>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  {shownName}
+                </h1>
+                {profile?.customRank && (
+                  <RankBadge rank={profile.customRank} color={profile.rankColor} size="sm" />
+                )}
+              </div>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                 {userPhotos.length} screenów
+                {featuredCount > 0 && (
+                  <>
+                    <span className="mx-1.5 text-slate-300 dark:text-slate-700" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-amber-700 dark:text-amber-400 font-medium">
+                      {featuredCount} wyróżnionych
+                    </span>
+                  </>
+                )}
                 <span className="mx-1.5 text-slate-300 dark:text-slate-700" aria-hidden="true">
                   ·
                 </span>
@@ -362,6 +380,21 @@ export function ProfileView({
             </div>
           )}
         </div>
+
+        {bannedActive && (
+          <div className="mt-5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 flex items-start gap-2.5 text-xs text-rose-800 dark:text-rose-200">
+            <Ban className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-0.5">
+              <p className="font-semibold">
+                To konto ma tymczasowo lub stale zablokowaną możliwość publikowania.
+              </p>
+              <p className="text-rose-700 dark:text-rose-300/90">
+                {profile?.bannedUntil ? `Blokada do: ${profile.bannedUntil}. ` : 'Blokada bezterminowa. '}
+                {profile?.banReason ? `Powód: ${profile.banReason}` : ''}
+              </p>
+            </div>
+          </div>
+        )}
 
         {editing && (
           <form
@@ -486,11 +519,19 @@ export function ProfileView({
                 onClick={() => onOpenPhoto(photo.id)}
                 className="group text-left overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] hover:border-amber-500/60 transition-colors"
               >
-                <FastImage
-                  src={photo.thumbUrl || photo.imageUrl}
-                  alt={photo.vehicleModel}
-                  aspectClass="aspect-[16/10]"
-                />
+                <div className="relative">
+                  <FastImage
+                    src={photo.thumbUrl || photo.imageUrl}
+                    alt={photo.vehicleModel}
+                    aspectClass="aspect-[16/10]"
+                  />
+                  {photo.featured && (
+                    <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-md bg-black/75 text-amber-300 px-2 py-0.5 text-[10px] font-semibold backdrop-blur-sm">
+                      <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                      {photo.featuredLabel || 'Zdjęcie tygodnia'}
+                    </span>
+                  )}
+                </div>
                 <div className="p-3.5">
                   <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                     {photo.vehicleModel}

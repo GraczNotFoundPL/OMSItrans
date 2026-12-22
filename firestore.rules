@@ -33,6 +33,16 @@ service cloud.firestore {
       );
     }
 
+    function isNotBanned() {
+      return isAdmin() ||
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('banned', false) == false ||
+        (
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('bannedUntilMs', 0) > 0 &&
+          request.time.toMillis() > get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('bannedUntilMs', 0)
+        );
+    }
+
     function isValidAdminEntry(data) {
       return data.keys().hasAll(['uid', 'displayName', 'grantedBy', 'createdAt']) &&
         data.keys().hasOnly(['uid', 'displayName', 'grantedBy', 'createdAt']) &&
@@ -97,6 +107,12 @@ service cloud.firestore {
           'favoriteVehicle',
           'role',
           'photosCount',
+          'customRank',
+          'rankColor',
+          'banned',
+          'bannedUntil',
+          'bannedUntilMs',
+          'banReason',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -110,6 +126,12 @@ service cloud.firestore {
         data.favoriteVehicle is string && data.favoriteVehicle.size() <= 80 &&
         data.role == 'user' &&
         data.photosCount is number && data.photosCount >= 0 && data.photosCount <= 100000 &&
+        (!('customRank' in data) || (data.customRank is string && data.customRank.size() <= 40)) &&
+        (!('rankColor' in data) || data.rankColor in ['amber', 'sky', 'emerald', 'rose', 'violet', 'slate']) &&
+        (!('banned' in data) || data.banned is bool) &&
+        (!('bannedUntil' in data) || (data.bannedUntil is string && data.bannedUntil.size() <= 40)) &&
+        (!('bannedUntilMs' in data) || (data.bannedUntilMs is number && data.bannedUntilMs >= 0)) &&
+        (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 240)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -170,6 +192,9 @@ service cloud.firestore {
           'ratingSum',
           'ratingCount',
           'commentsCount',
+          'featured',
+          'featuredLabel',
+          'collectionIds',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -198,6 +223,9 @@ service cloud.firestore {
         data.ratingSum is number && data.ratingSum >= 0 && data.ratingSum <= 1000000 &&
         data.ratingCount is number && data.ratingCount >= 0 && data.ratingCount <= 200000 &&
         data.commentsCount is number && data.commentsCount >= 0 && data.commentsCount <= 200000 &&
+        (!('featured' in data) || data.featured is bool) &&
+        (!('featuredLabel' in data) || (data.featuredLabel is string && data.featuredLabel.size() <= 40)) &&
+        (!('collectionIds' in data) || (data.collectionIds is list && data.collectionIds.size() <= 12)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -342,6 +370,7 @@ service cloud.firestore {
       allow get: if isAdmin() && isValidId(reportId);
       allow list: if isAdmin() && request.query.limit != null && request.query.limit <= 100;
       allow create: if isVerified() &&
+        isNotBanned() &&
         isValidId(reportId) &&
         isValidReport(incoming()) &&
         incoming().id == reportId &&
@@ -455,6 +484,55 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(announcementId);
     }
 
+    function isValidCollection(data) {
+      return data.keys().hasAll([
+          'id',
+          'title',
+          'description',
+          'coverUrl',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'title',
+          'description',
+          'coverUrl',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.description is string && data.description.size() <= 400 &&
+        isValidOptionalUrl(data.coverUrl) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Admin-curated thematic photo collections
+    match /collections/{collectionId} {
+      allow get: if isValidId(collectionId);
+      allow list: if request.query.limit != null && request.query.limit <= 50;
+      allow create: if isAdmin() &&
+        isValidId(collectionId) &&
+        isValidCollection(incoming()) &&
+        incoming().id == collectionId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(collectionId) &&
+        isValidCollection(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(collectionId);
+    }
+
     // Public profiles (zero PII)
     match /users/{userId} {
       allow get: if isValidId(userId);
@@ -464,6 +542,12 @@ service cloud.firestore {
         request.auth.uid == userId &&
         isValidUserProfile(incoming()) &&
         incoming().photosCount == 0 &&
+        !('customRank' in incoming()) &&
+        !('rankColor' in incoming()) &&
+        !('banned' in incoming()) &&
+        !('bannedUntil' in incoming()) &&
+        !('bannedUntilMs' in incoming()) &&
+        !('banReason' in incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isVerified() &&
@@ -498,6 +582,21 @@ service cloud.firestore {
             incoming().photosCount is number &&
             incoming().photosCount >= 0 &&
             (incoming().photosCount == existing().photosCount + 1 || incoming().photosCount == existing().photosCount - 1)
+          ) ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['customRank', 'rankColor', 'updatedAt']) &&
+            (!('customRank' in incoming()) || (incoming().customRank is string && incoming().customRank.size() <= 40)) &&
+            (!('rankColor' in incoming()) || incoming().rankColor in ['amber', 'sky', 'emerald', 'rose', 'violet', 'slate'])
+          ) ||
+          (
+            isAdmin() &&
+            request.auth.uid != userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['banned', 'bannedUntil', 'bannedUntilMs', 'banReason', 'updatedAt']) &&
+            incoming().banned is bool &&
+            (!('bannedUntil' in incoming()) || (incoming().bannedUntil is string && incoming().bannedUntil.size() <= 40)) &&
+            (!('bannedUntilMs' in incoming()) || (incoming().bannedUntilMs is number && incoming().bannedUntilMs >= 0)) &&
+            (!('banReason' in incoming()) || (incoming().banReason is string && incoming().banReason.size() <= 240))
           )
         );
       allow delete: if false;
@@ -560,6 +659,7 @@ service cloud.firestore {
       allow get: if isValidId(photoId);
       allow list: if request.query.limit != null && request.query.limit <= 100;
       allow create: if isVerified() &&
+        isNotBanned() &&
         isValidId(photoId) &&
         isValidPhoto(incoming()) &&
         incoming().id == photoId &&
@@ -567,6 +667,9 @@ service cloud.firestore {
         incoming().ratingSum == 0 &&
         incoming().ratingCount == 0 &&
         incoming().commentsCount == 0 &&
+        !('featured' in incoming()) &&
+        !('featuredLabel' in incoming()) &&
+        !('collectionIds' in incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isVerified() &&
@@ -598,8 +701,19 @@ service cloud.firestore {
               'updatedAt'
             ])
           ) ||
+          // Action 1b: Admin marks photo as featured / Photo of the Week
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['featured', 'featuredLabel', 'updatedAt'])
+          ) ||
+          // Action 1c: Admin assigns/unassigns thematic collections
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['collectionIds', 'updatedAt'])
+          ) ||
           // Action 2: Community rating aggregate update paired atomically with user rating doc
           (
+            isNotBanned() &&
             incoming().diff(existing()).affectedKeys().hasOnly(['ratingSum', 'ratingCount', 'updatedAt']) &&
             existsAfter(/databases/$(database)/documents/photos/$(photoId)/ratings/$(request.auth.uid)) &&
             (
@@ -625,6 +739,7 @@ service cloud.firestore {
         allow get: if isSignedIn() && isValidId(photoId) && isValidId(userId) && request.auth.uid == userId;
         allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
         allow create: if isVerified() &&
+          isNotBanned() &&
           isValidId(photoId) &&
           isValidId(userId) &&
           request.auth.uid == userId &&
@@ -634,6 +749,7 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           exists(/databases/$(database)/documents/photos/$(photoId));
         allow update: if isVerified() &&
+          isNotBanned() &&
           isValidId(photoId) &&
           isValidId(userId) &&
           request.auth.uid == userId &&
@@ -651,6 +767,7 @@ service cloud.firestore {
         allow get: if isValidId(photoId) && isValidId(commentId);
         allow list: if resource.data.photoId == photoId;
         allow create: if isVerified() &&
+          isNotBanned() &&
           isValidId(photoId) &&
           isValidId(commentId) &&
           isValidComment(incoming()) &&

@@ -124,3 +124,13 @@ export function formatRelativeTime(value: unknown): string {
   if (diffDay < 7) return `${diffDay} dni temu`;
   return date.toLocaleDateString('pl-PL');
 }
+
+export function isUserBanned(
+  profile?: { banned?: boolean; bannedUntilMs?: number } | null
+): boolean {
+  if (!profile?.banned) return false;
+  if (typeof profile.bannedUntilMs === 'number' && profile.bannedUntilMs > 0) {
+    return Date.now() <= profile.bannedUntilMs;
+  }
+  return true;
+}

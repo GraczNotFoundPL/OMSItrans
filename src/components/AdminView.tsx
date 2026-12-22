@@ -1,14 +1,19 @@
 import { User } from 'firebase/auth';
 import {
+  Award,
+  Ban,
   CheckCircle2,
   ExternalLink,
   Flag,
+  FolderHeart,
   Megaphone,
+  Pencil,
   Pin,
   PinOff,
   Search,
   Shield,
   ShieldOff,
+  Star,
   Trash2,
   Wrench,
   XCircle,
@@ -16,7 +21,9 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import {
   createAnnouncement,
+  createCollection,
   deleteAnnouncement,
+  deleteCollection,
   deletePhotoComment,
   deletePhotoRecord,
   deleteReport,
@@ -26,16 +33,30 @@ import {
   grantAdminRole,
   revokeAdminRole,
   saveSiteConfig,
+  setPhotoFeatured,
+  setUserBanStatus,
+  setUserRank,
   toggleAnnouncementPin,
+  updateCollection,
   updateReportStatus,
 } from '../lib/firestoreApi';
-import { formatAverageRating, formatPolishDate, formatRelativeTime } from '../lib/validation';
+import {
+  formatAverageRating,
+  formatPolishDate,
+  formatRelativeTime,
+  isUserBanned,
+} from '../lib/validation';
 import {
   AdminEntry,
   AnnouncementRecord,
   AnnouncementTone,
   CATEGORY_LABELS,
+  CollectionRecord,
   PhotoRecord,
+  RANK_COLOR_LABELS,
+  RANK_COLOR_STYLES,
+  RANK_PRESETS,
+  RankColor,
   REPORT_REASON_LABELS,
   ReportRecord,
   ReportStatus,
@@ -43,17 +64,26 @@ import {
   UserProfile,
 } from '../types';
 import { FastImage } from './FastImage';
+import { RankBadge } from './RankBadge';
 
 interface AdminViewProps {
   user: User | null;
   displayName: string;
   isAdmin: boolean;
   photos: PhotoRecord[];
+  collections: CollectionRecord[];
   siteConfig: SiteConfig;
   announcements: AnnouncementRecord[];
   onSignIn: () => void;
   onOpenPhoto: (id: string) => void;
+  onOpenCollection?: (id: string) => void;
+  onPhotoUpdated?: (photo: PhotoRecord) => void;
   onPhotoDeleted: (id: string) => void;
+  onUserRankUpdated?: (uid: string, customRank: string, rankColor: RankColor) => void;
+  onUserBanUpdated?: (
+    uid: string,
+    ban: { banned: boolean; bannedUntil: string; bannedUntilMs: number; banReason: string }
+  ) => void;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }
 
@@ -68,14 +98,21 @@ export function AdminView({
   displayName,
   isAdmin,
   photos,
+  collections,
   siteConfig,
   announcements,
   onSignIn,
   onOpenPhoto,
+  onOpenCollection,
+  onPhotoUpdated,
   onPhotoDeleted,
+  onUserRankUpdated,
+  onUserBanUpdated,
   onNotify,
 }: AdminViewProps) {
-  const [tab, setTab] = useState<'photos' | 'reports' | 'announcements' | 'users'>('photos');
+  const [tab, setTab] = useState<'photos' | 'reports' | 'announcements' | 'collections' | 'users'>(
+    'photos'
+  );
   const [search, setSearch] = useState('');
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [adminEntries, setAdminEntries] = useState<AdminEntry[]>([]);
@@ -85,6 +122,25 @@ export function AdminView({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [busyReportId, setBusyReportId] = useState<string | null>(null);
+  const [busyFeaturedId, setBusyFeaturedId] = useState<string | null>(null);
+
+  const [editingRankUid, setEditingRankUid] = useState<string | null>(null);
+  const [rankDraftText, setRankDraftText] = useState('');
+  const [rankDraftColor, setRankDraftColor] = useState<RankColor>('amber');
+  const [savingRankUid, setSavingRankUid] = useState<string | null>(null);
+
+  const [banningUid, setBanningUid] = useState<string | null>(null);
+  const [banDuration, setBanDuration] = useState<'permanent' | '1' | '3' | '7' | '30'>('7');
+  const [banReason, setBanReason] = useState('');
+  const [savingBanUid, setSavingBanUid] = useState<string | null>(null);
+
+  const [colTitle, setColTitle] = useState('');
+  const [colDesc, setColDesc] = useState('');
+  const [creatingCol, setCreatingCol] = useState(false);
+  const [editingColId, setEditingColId] = useState<string | null>(null);
+  const [editColTitle, setEditColTitle] = useState('');
+  const [editColDesc, setEditColDesc] = useState('');
+  const [busyColId, setBusyColId] = useState<string | null>(null);
 
   const [maintenanceEnabled, setMaintenanceEnabled] = useState(siteConfig.maintenanceEnabled);
   const [maintenanceTitle, setMaintenanceTitle] = useState(siteConfig.maintenanceTitle);
@@ -166,7 +222,10 @@ export function AdminView({
     const q = search.trim().toLowerCase();
     if (!q) return users;
     return users.filter((u) =>
-      [u.displayName, u.uid, u.favoriteMap, u.favoriteVehicle].join(' ').toLowerCase().includes(q)
+      [u.displayName, u.uid, u.customRank || '', u.favoriteMap, u.favoriteVehicle]
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
     );
   }, [users, search]);
 
@@ -194,6 +253,12 @@ export function AdminView({
       [a.title, a.body, a.authorName].join(' ').toLowerCase().includes(q)
     );
   }, [announcements, search]);
+
+  const filteredCollections = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return collections;
+    return collections.filter((c) => [c.title, c.description].join(' ').toLowerCase().includes(q));
+  }, [collections, search]);
 
   const totalComments = livePhotos.reduce((acc, p) => acc + p.commentsCount, 0);
   const totalRatings = livePhotos.reduce((acc, p) => acc + p.ratingCount, 0);
@@ -264,6 +329,47 @@ export function AdminView({
       onNotify('Operacja zmiany uprawnień nie powiodła się.', 'error');
     } finally {
       setBusyUid(null);
+    }
+  };
+
+  const openRankEditor = (member: UserProfile) => {
+    if (editingRankUid === member.uid) {
+      setEditingRankUid(null);
+      return;
+    }
+    setEditingRankUid(member.uid);
+    setRankDraftText(member.customRank || '');
+    setRankDraftColor(member.rankColor || 'amber');
+  };
+
+  const handleSaveRank = async (
+    target: UserProfile,
+    overrideText?: string,
+    overrideColor?: RankColor
+  ) => {
+    const nextText = (overrideText !== undefined ? overrideText : rankDraftText).trim();
+    const nextColor = overrideColor !== undefined ? overrideColor : rankDraftColor;
+    setSavingRankUid(target.uid);
+    try {
+      const saved = await setUserRank(target.uid, nextText, nextColor);
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.uid === target.uid
+            ? { ...u, customRank: saved.customRank, rankColor: saved.rankColor }
+            : u
+        )
+      );
+      onUserRankUpdated?.(target.uid, saved.customRank, saved.rankColor);
+      setEditingRankUid(null);
+      onNotify(
+        saved.customRank
+          ? `Nadano rangę „${saved.customRank}” dla ${target.displayName}.`
+          : `Usunięto rangę użytkownika ${target.displayName}.`
+      );
+    } catch {
+      onNotify('Nie udało się zapisać rangi użytkownika.', 'error');
+    } finally {
+      setSavingRankUid(null);
     }
   };
 
@@ -394,6 +500,148 @@ export function AdminView({
     }
   };
 
+  const handleToggleFeatured = async (photo: PhotoRecord) => {
+    setBusyFeaturedId(photo.id);
+    try {
+      const next = !photo.featured;
+      const saved = await setPhotoFeatured(photo.id, next, 'Zdjęcie tygodnia');
+      onPhotoUpdated?.({
+        ...photo,
+        featured: saved.featured,
+        featuredLabel: saved.featuredLabel,
+      });
+      onNotify(
+        saved.featured
+          ? `Wyróżniono „${photo.vehicleModel}” jako Zdjęcie tygodnia.`
+          : `Usunięto wyróżnienie zdjęcia „${photo.vehicleModel}”.`
+      );
+    } catch {
+      onNotify('Nie udało się zmienić statusu wyróżnienia.', 'error');
+    } finally {
+      setBusyFeaturedId(null);
+    }
+  };
+
+  const handleCreateCollection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!colTitle.trim()) {
+      onNotify('Wpisz nazwę kolekcji tematycznej.', 'error');
+      return;
+    }
+    setCreatingCol(true);
+    try {
+      await createCollection(user, { title: colTitle, description: colDesc });
+      setColTitle('');
+      setColDesc('');
+      onNotify('Utworzono kolekcję tematyczną.');
+    } catch {
+      onNotify('Nie udało się utworzyć kolekcji.', 'error');
+    } finally {
+      setCreatingCol(false);
+    }
+  };
+
+  const handleUpdateCollection = async (col: CollectionRecord) => {
+    if (!editColTitle.trim()) {
+      onNotify('Nazwa kolekcji nie może być pusta.', 'error');
+      return;
+    }
+    setBusyColId(col.id);
+    try {
+      await updateCollection(col.id, {
+        title: editColTitle,
+        description: editColDesc,
+        coverUrl: col.coverUrl || '',
+      });
+      setEditingColId(null);
+      onNotify('Zapisano zmiany w kolekcji.');
+    } catch {
+      onNotify('Nie udało się zapisać zmian kolekcji.', 'error');
+    } finally {
+      setBusyColId(null);
+    }
+  };
+
+  const handleDeleteCollection = async (col: CollectionRecord) => {
+    setBusyColId(col.id);
+    try {
+      await deleteCollection(col.id);
+      onNotify(`Usunięto kolekcję „${col.title}”.`);
+    } catch {
+      onNotify('Nie udało się usunąć kolekcji.', 'error');
+    } finally {
+      setBusyColId(null);
+    }
+  };
+
+  const openBanEditor = (member: UserProfile) => {
+    if (banningUid === member.uid) {
+      setBanningUid(null);
+      return;
+    }
+    setBanningUid(member.uid);
+    setEditingRankUid(null);
+    setBanDuration('7');
+    setBanReason(member.banReason || '');
+  };
+
+  const handleBanUser = async (target: UserProfile) => {
+    if (target.uid === user.uid) {
+      onNotify('Nie możesz zablokować własnego konta.', 'error');
+      return;
+    }
+    let bannedUntil = '';
+    let bannedUntilMs = 0;
+    if (banDuration !== 'permanent') {
+      const days = Number(banDuration);
+      const untilDate = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+      bannedUntilMs = untilDate.getTime();
+      bannedUntil = untilDate.toISOString().slice(0, 10);
+    }
+    setSavingBanUid(target.uid);
+    try {
+      const saved = await setUserBanStatus(target.uid, {
+        banned: true,
+        bannedUntil,
+        bannedUntilMs,
+        banReason: banReason.trim(),
+      });
+      setUsers((prev) => prev.map((u) => (u.uid === target.uid ? { ...u, ...saved } : u)));
+      onUserBanUpdated?.(target.uid, saved);
+      setBanningUid(null);
+      setBanReason('');
+      onNotify(
+        saved.bannedUntil
+          ? `Zablokowano ${target.displayName} do ${saved.bannedUntil}.`
+          : `Zablokowano konto ${target.displayName} bezterminowo.`
+      );
+    } catch {
+      onNotify('Nie udało się zablokować użytkownika.', 'error');
+    } finally {
+      setSavingBanUid(null);
+    }
+  };
+
+  const handleUnbanUser = async (target: UserProfile) => {
+    setSavingBanUid(target.uid);
+    try {
+      const saved = await setUserBanStatus(target.uid, {
+        banned: false,
+        bannedUntil: '',
+        bannedUntilMs: 0,
+        banReason: '',
+      });
+      setUsers((prev) => prev.map((u) => (u.uid === target.uid ? { ...u, ...saved } : u)));
+      onUserBanUpdated?.(target.uid, saved);
+      if (banningUid === target.uid) setBanningUid(null);
+      onNotify(`Odblokowano konto ${target.displayName}.`);
+    } catch {
+      onNotify('Nie udało się odblokować użytkownika.', 'error');
+    } finally {
+      setSavingBanUid(null);
+    }
+  };
+
   return (
     <div className="space-y-6 pb-10">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
@@ -488,6 +736,18 @@ export function AdminView({
           </button>
           <button
             type="button"
+            onClick={() => setTab('collections')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+              tab === 'collections'
+                ? 'bg-white dark:bg-[#1F2530] text-slate-900 dark:text-slate-100 shadow-sm'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <FolderHeart className="h-3.5 w-3.5" aria-hidden="true" />
+            Kolekcje ({collections.length})
+          </button>
+          <button
+            type="button"
             onClick={() => setTab('users')}
             className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
               tab === 'users'
@@ -515,6 +775,8 @@ export function AdminView({
                 ? 'Szukaj zgłoszenia…'
                 : tab === 'announcements'
                 ? 'Szukaj ogłoszenia…'
+                : tab === 'collections'
+                ? 'Szukaj kolekcji…'
                 : 'Szukaj użytkownika…'
             }
             className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] pl-9 pr-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
@@ -551,10 +813,18 @@ export function AdminView({
                   </button>
 
                   <div className="flex-1 min-w-0">
-                    <p className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                      {photo.vehicleModel}
-                      {photo.fleetNumber ? ` #${photo.fleetNumber}` : ''}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {photo.vehicleModel}
+                        {photo.fleetNumber ? ` #${photo.fleetNumber}` : ''}
+                      </p>
+                      {photo.featured && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                          <Star className="h-3 w-3 fill-current" aria-hidden="true" />
+                          {photo.featuredLabel || 'Zdjęcie tygodnia'}
+                        </span>
+                      )}
+                    </div>
                     <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
                       {CATEGORY_LABELS[photo.category]} · {photo.mapName} · Autor: {photo.authorName}
                     </p>
@@ -564,7 +834,24 @@ export function AdminView({
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busyFeaturedId === photo.id}
+                      onClick={() => void handleToggleFeatured(photo)}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors disabled:opacity-50 ${
+                        photo.featured
+                          ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <Star
+                        className={`h-3.5 w-3.5 ${photo.featured ? 'fill-current' : ''}`}
+                        aria-hidden="true"
+                      />
+                      {photo.featured ? 'Wyróżnione' : 'Wyróżnij'}
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => onOpenPhoto(photo.id)}
@@ -1050,6 +1337,189 @@ export function AdminView({
         </div>
       )}
 
+      {/* Thematic collections management */}
+      {tab === 'collections' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={(e) => void handleCreateCollection(e)}
+            className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] p-5 space-y-4"
+          >
+            <div className="space-y-1">
+              <h2 className="inline-flex items-center gap-2 font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                <FolderHeart
+                  className="h-4 w-4 text-amber-600 dark:text-amber-400"
+                  aria-hidden="true"
+                />
+                Nowa kolekcja tematyczna
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Po utworzeniu przypisuj zdjęcia przyciskiem „Tematy” bezpośrednio na stronie zdjęcia.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label
+                  htmlFor="col-title"
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+                >
+                  Nazwa kolekcji
+                </label>
+                <input
+                  id="col-title"
+                  type="text"
+                  required
+                  maxLength={80}
+                  value={colTitle}
+                  onChange={(e) => setColTitle(e.target.value)}
+                  placeholder="np. Klasyczne Ikarusy, Nocne linie, Zima 2026…"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F7F8FA] dark:bg-[#0B0D11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="col-desc"
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+                >
+                  Opis (opcjonalnie)
+                </label>
+                <textarea
+                  id="col-desc"
+                  rows={3}
+                  maxLength={400}
+                  value={colDesc}
+                  onChange={(e) => setColDesc(e.target.value)}
+                  placeholder="Krótki opis serii tematycznej…"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F7F8FA] dark:bg-[#0B0D11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={creatingCol || !colTitle.trim()}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors disabled:opacity-50"
+            >
+              <FolderHeart className="h-3.5 w-3.5" aria-hidden="true" />
+              {creatingCol ? 'Tworzenie…' : 'Utwórz kolekcję'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C]">
+            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800/80">
+              <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Istniejące kolekcje ({collections.length})
+              </h3>
+            </div>
+
+            {filteredCollections.length === 0 ? (
+              <div className="px-6 py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+                Brak kolekcji tematycznych.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {filteredCollections.map((col) => {
+                  const photoCount = photos.filter((p) => p.collectionIds?.includes(col.id)).length;
+                  const isEditing = editingColId === col.id;
+                  const isBusy = busyColId === col.id;
+                  return (
+                    <div key={col.id} className="p-4 space-y-3">
+                      {isEditing ? (
+                        <div className="space-y-3">
+                          <input
+                            type="text"
+                            maxLength={80}
+                            value={editColTitle}
+                            onChange={(e) => setEditColTitle(e.target.value)}
+                            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F7F8FA] dark:bg-[#0B0D11] px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                          />
+                          <textarea
+                            rows={2}
+                            maxLength={400}
+                            value={editColDesc}
+                            onChange={(e) => setEditColDesc(e.target.value)}
+                            placeholder="Opis kolekcji…"
+                            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F7F8FA] dark:bg-[#0B0D11] px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                          />
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isBusy || !editColTitle.trim()}
+                              onClick={() => void handleUpdateCollection(col)}
+                              className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50"
+                            >
+                              {isBusy ? 'Zapisywanie…' : 'Zapisz'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingColId(null)}
+                              className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              Anuluj
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="min-w-0 space-y-0.5">
+                            <p className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {col.title}
+                            </p>
+                            {col.description && (
+                              <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
+                                {col.description}
+                              </p>
+                            )}
+                            <p className="text-[11px] font-mono text-slate-400 dark:text-slate-500 tabular-nums">
+                              {photoCount} przypisanych zdjęć
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {onOpenCollection && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenCollection(col.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                                Otwórz
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingColId(col.id);
+                                setEditColTitle(col.title);
+                                setEditColDesc(col.description || '');
+                              }}
+                              aria-label={`Edytuj kolekcję ${col.title}`}
+                              className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleDeleteCollection(col)}
+                              aria-label={`Usuń kolekcję ${col.title}`}
+                              className="p-2 rounded-lg border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Users & Admin roles table */}
       {tab === 'users' && (
         <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C]">
@@ -1066,48 +1536,280 @@ export function AdminView({
               {filteredUsers.map((member) => {
                 const isSelf = member.uid === user.uid;
                 const hasAdminDoc = adminUidSet.has(member.uid);
+                const isEditingRank = editingRankUid === member.uid;
+                const isSavingRank = savingRankUid === member.uid;
+                const memberBanned = isUserBanned(member);
+                const isBanning = banningUid === member.uid;
+                const isSavingBan = savingBanUid === member.uid;
                 return (
-                  <div
-                    key={member.uid}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        {member.displayName}
-                        {(isSelf || hasAdminDoc) && (
-                          <span className="ml-2 text-xs font-medium text-amber-700 dark:text-amber-400">
-                            · Administrator
-                          </span>
+                  <div key={member.uid} className="px-4 py-3.5 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {member.displayName}
+                          </p>
+                          {member.customRank && (
+                            <RankBadge
+                              rank={member.customRank}
+                              color={member.rankColor}
+                              size="sm"
+                            />
+                          )}
+                          {(isSelf || hasAdminDoc) && (
+                            <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                              · Administrator
+                            </span>
+                          )}
+                          {memberBanned && (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400">
+                              <Ban className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              Zablokowany{member.bannedUntil ? ` do ${member.bannedUntil}` : ' (bezterminowo)'}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 font-mono truncate tabular-nums">
+                          {member.uid} · {member.photosCount} screenów
+                        </p>
+                        {memberBanned && member.banReason && (
+                          <p className="mt-0.5 text-xs text-rose-600 dark:text-rose-400">
+                            Powód blokady: {member.banReason}
+                          </p>
                         )}
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 font-mono truncate tabular-nums">
-                        {member.uid} · {member.photosCount} screenów
-                      </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBanningUid(null);
+                            openRankEditor(member);
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                            isEditingRank
+                              ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <Award className="h-3.5 w-3.5" aria-hidden="true" />
+                          {member.customRank ? 'Zmień rangę' : 'Nadaj rangę'}
+                        </button>
+
+                        {!isSelf && (
+                          memberBanned ? (
+                            <button
+                              type="button"
+                              disabled={isSavingBan}
+                              onClick={() => void handleUnbanUser(member)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              Odblokuj
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openBanEditor(member)}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                                isBanning
+                                  ? 'border-rose-500 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300'
+                                  : 'border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                              }`}
+                            >
+                              <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                              Zablokuj
+                            </button>
+                          )
+                        )}
+
+                        {!isSelf && (
+                          <button
+                            type="button"
+                            disabled={busyUid === member.uid}
+                            onClick={() => void handleToggleAdmin(member)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-50 ${
+                              hasAdminDoc
+                                ? 'border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                                : 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {hasAdminDoc ? (
+                              <>
+                                <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
+                                Odbierz admina
+                              </>
+                            ) : (
+                              <>
+                                <Shield className="h-3.5 w-3.5" aria-hidden="true" />
+                                Nadaj admina
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </div>
 
-                    {!isSelf && (
-                      <button
-                        type="button"
-                        disabled={busyUid === member.uid}
-                        onClick={() => void handleToggleAdmin(member)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
-                          hasAdminDoc
-                            ? 'border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
-                            : 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        {hasAdminDoc ? (
-                          <>
-                            <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
-                            Odbierz admina
-                          </>
-                        ) : (
-                          <>
-                            <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-                            Nadaj admina
-                          </>
-                        )}
-                      </button>
+                    {isBanning && !isSelf && (
+                      <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/20 p-4 space-y-3">
+                        <p className="text-xs font-semibold text-rose-900 dark:text-rose-200">
+                          Blokada konta: {member.displayName}
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <label className="block">
+                            <span className="block text-xs font-medium text-rose-800 dark:text-rose-300 mb-1">
+                              Czas trwania
+                            </span>
+                            <select
+                              value={banDuration}
+                              onChange={(e) =>
+                                setBanDuration(
+                                  e.target.value as 'permanent' | '1' | '3' | '7' | '30'
+                                )
+                              }
+                              className="w-full rounded-lg border border-rose-200 dark:border-rose-800 bg-white dark:bg-[#13161C] px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                            >
+                              <option value="1">1 dzień</option>
+                              <option value="3">3 dni</option>
+                              <option value="7">7 dni</option>
+                              <option value="30">30 dni</option>
+                              <option value="permanent">Bezterminowo</option>
+                            </select>
+                          </label>
+                          <label className="block sm:col-span-2">
+                            <span className="block text-xs font-medium text-rose-800 dark:text-rose-300 mb-1">
+                              Powód blokady (opcjonalnie)
+                            </span>
+                            <input
+                              type="text"
+                              maxLength={240}
+                              value={banReason}
+                              onChange={(e) => setBanReason(e.target.value)}
+                              placeholder="np. Spam w komentarzach, łamanie regulaminu…"
+                              className="w-full rounded-lg border border-rose-200 dark:border-rose-800 bg-white dark:bg-[#13161C] px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                            />
+                          </label>
+                        </div>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setBanningUid(null)}
+                            className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800"
+                          >
+                            Anuluj
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSavingBan}
+                            onClick={() => void handleBanUser(member)}
+                            className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50"
+                          >
+                            {isSavingBan ? 'Blokowanie…' : 'Zablokuj konto'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {isEditingRank && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0D11] p-4 space-y-3">
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Gotowe rangi (kliknij, aby wstawić):
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {RANK_PRESETS.map((preset) => (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => {
+                                  setRankDraftText(preset.label);
+                                  setRankDraftColor(preset.color);
+                                }}
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-opacity hover:opacity-90 ${RANK_COLOR_STYLES[preset.color]}`}
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <label className="block sm:col-span-2">
+                            <span className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                              Nazwa rangi (widoczna w profilu, przy zdjęciach i komentarzach)
+                            </span>
+                            <input
+                              type="text"
+                              maxLength={40}
+                              value={rankDraftText}
+                              onChange={(e) => setRankDraftText(e.target.value)}
+                              placeholder="np. Fotograf, Twórca mapy, Moderator…"
+                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#13161C] px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                            />
+                          </label>
+
+                          <label className="block">
+                            <span className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                              Kolor rangi
+                            </span>
+                            <select
+                              value={rankDraftColor}
+                              onChange={(e) => setRankDraftColor(e.target.value as RankColor)}
+                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#13161C] px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                            >
+                              {(Object.entries(RANK_COLOR_LABELS) as [RankColor, string][]).map(
+                                ([val, label]) => (
+                                  <option key={val} value={val}>
+                                    {label}
+                                  </option>
+                                )
+                              )}
+                            </select>
+                          </label>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                            <span>Podgląd:</span>
+                            {rankDraftText.trim() ? (
+                              <RankBadge
+                                rank={rankDraftText.trim()}
+                                color={rankDraftColor}
+                                size="sm"
+                              />
+                            ) : (
+                              <span className="italic">brak rangi</span>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            {member.customRank && (
+                              <button
+                                type="button"
+                                disabled={isSavingRank}
+                                onClick={() => void handleSaveRank(member, '', rankDraftColor)}
+                                className="px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 text-xs font-medium text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50"
+                              >
+                                Usuń rangę
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setEditingRankUid(null)}
+                              className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800"
+                            >
+                              Anuluj
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSavingRank || !rankDraftText.trim()}
+                              onClick={() => void handleSaveRank(member)}
+                              className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50"
+                            >
+                              {isSavingRank ? 'Zapisywanie…' : 'Zapisz rangę'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
                     )}
                   </div>
                 );

@@ -24,6 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminView } from './components/AdminView';
 import { AuthModal } from './components/AuthModal';
 import { CatalogView } from './components/CatalogView';
+import { CollectionsView } from './components/CollectionsView';
 import { FastImage } from './components/FastImage';
 import { Header } from './components/Header';
 import { MaintenanceScreen } from './components/MaintenanceScreen';
@@ -41,12 +42,14 @@ import {
   checkIsAdmin,
   deleteNotification,
   ensureUserProfile,
+  fetchAllUsers,
   fetchCommunityPhotos,
   fetchFullPhotoUrl,
   fetchPhotoById,
   markAllNotificationsRead,
   markNotificationRead,
   subscribeAnnouncements,
+  subscribeCollections,
   subscribeSiteConfig,
   subscribeUserNotifications,
 } from './lib/firestoreApi';
@@ -62,6 +65,7 @@ import {
   AnnouncementRecord,
   AppView,
   CATEGORY_LABELS,
+  CollectionRecord,
   DEFAULT_SITE_CONFIG,
   NotificationRecord,
   PhotoRecord,
@@ -82,6 +86,8 @@ function parseHash(): ParsedRoute {
   if (segment === 'pojazdy') return { view: 'vehicles', param: null };
   if (segment === 'pojazd' && param) return { view: 'vehicle', param };
   if (segment === 'mapy') return { view: 'maps', param: null };
+  if (segment === 'kolekcje') return { view: 'collections', param: null };
+  if (segment === 'kolekcja' && param) return { view: 'collection', param };
   if (segment === 'ranking') return { view: 'ranking', param: null };
   if (segment === 'dodaj') return { view: 'upload', param: null };
   if (segment === 'rejestracja') return { view: 'register', param: null };
@@ -99,6 +105,10 @@ function buildHash(view: AppView, param?: string | null): string {
       return param ? `#/pojazd/${param}` : '#/pojazdy';
     case 'maps':
       return '#/mapy';
+    case 'collections':
+      return '#/kolekcje';
+    case 'collection':
+      return param ? `#/kolekcja/${param}` : '#/kolekcje';
     case 'ranking':
       return '#/ranking';
     case 'upload':
@@ -165,6 +175,8 @@ export default function App() {
 
   const [siteConfig, setSiteConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
   const [announcements, setAnnouncements] = useState<AnnouncementRecord[]>([]);
+  const [collections, setCollections] = useState<CollectionRecord[]>([]);
+  const [usersById, setUsersById] = useState<Record<string, UserProfile>>({});
   const [dismissedAnnouncementIds, setDismissedAnnouncementIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem('omsitrans-dismissed-announcements');
@@ -254,9 +266,18 @@ export default function App() {
   useEffect(() => {
     const unsubConfig = subscribeSiteConfig(setSiteConfig);
     const unsubAnnouncements = subscribeAnnouncements(setAnnouncements, 20);
+    const unsubCollections = subscribeCollections(setCollections, 40);
+    fetchAllUsers(100)
+      .then((list) => {
+        const map: Record<string, UserProfile> = {};
+        for (const u of list) map[u.uid] = u;
+        setUsersById(map);
+      })
+      .catch(() => {});
     return () => {
       unsubConfig();
       unsubAnnouncements();
+      unsubCollections();
     };
   }, []);
 
@@ -493,7 +514,12 @@ export default function App() {
 
   const unreadCount = notifications.filter((n) => !n.read).length;
   const totalCommentsCount = allPhotos.reduce((acc, p) => acc + p.commentsCount, 0);
-  const spotlightPhotos = useMemo(() => allPhotos.slice(0, Math.min(allPhotos.length, 5)), [allPhotos]);
+  const spotlightPhotos = useMemo(() => {
+    const prioritized = [...allPhotos].sort(
+      (a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured))
+    );
+    return prioritized.slice(0, Math.min(prioritized.length, 5));
+  }, [allPhotos]);
   const safeSpotlightIndex =
     spotlightPhotos.length > 0 ? spotlightIndex % spotlightPhotos.length : 0;
   const featuredPhoto = spotlightPhotos[safeSpotlightIndex] || null;
@@ -875,6 +901,12 @@ export default function App() {
                     className="animate-fade-up absolute inset-x-0 bottom-0 p-5 sm:p-8 lg:p-10 flex flex-col md:flex-row md:items-end justify-between gap-5"
                   >
                     <div className="max-w-2xl space-y-2">
+                      {featuredPhoto.featured && (
+                        <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                          <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                          {featuredPhoto.featuredLabel || 'Zdjęcie tygodnia'}
+                        </p>
+                      )}
                       <p className="text-xs font-medium text-amber-300/95">
                         OMSI 2 &amp; OpenOMSI
                         <span className="mx-2 text-white/40" aria-hidden="true">
@@ -1320,6 +1352,12 @@ export default function App() {
                               #{photo.fleetNumber}
                             </span>
                           )}
+                          {photo.featured && (
+                            <span className="ml-2 inline-flex items-center gap-1 font-sans text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                              <Star className="h-3 w-3 fill-current" aria-hidden="true" />
+                              {photo.featuredLabel || 'Zdjęcie tygodnia'}
+                            </span>
+                          )}
                         </p>
                         <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
                           {photo.registration ? `${photo.registration} · ` : ''}
@@ -1422,6 +1460,13 @@ export default function App() {
                             {` · ${photo.operator}`}
                           </p>
 
+                          {photo.featured && (
+                            <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                              <Star className="h-3 w-3 fill-current" aria-hidden="true" />
+                              {photo.featuredLabel || 'Zdjęcie tygodnia'}
+                            </p>
+                          )}
+
                           {isBentoLead && photo.description && (
                             <p className="pt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400 line-clamp-2 max-w-[62ch]">
                               {photo.description}
@@ -1500,9 +1545,21 @@ export default function App() {
           />
         )}
 
+        {(route.view === 'collections' || route.view === 'collection') && (
+          <CollectionsView
+            collections={collections}
+            photos={allPhotos}
+            activeCollectionId={route.view === 'collection' ? route.param : null}
+            onOpenCollection={(id) => navigate('collection', id)}
+            onBackToList={() => navigate('collections')}
+            onOpenPhoto={(id) => navigate('photo', id)}
+          />
+        )}
+
         {route.view === 'upload' && (
           <UploadView
             user={user}
+            currentProfile={profile}
             displayName={profile?.displayName || user?.displayName || 'Kierowca OMSI'}
             existingPhotos={allPhotos}
             prefill={uploadPrefill}
@@ -1511,7 +1568,9 @@ export default function App() {
             onUploaded={(created) => {
               setCommunityPhotos((prev) => [created, ...prev]);
               if (profile) {
-                setProfile({ ...profile, photosCount: profile.photosCount + 1 });
+                const updated = { ...profile, photosCount: profile.photosCount + 1 };
+                setProfile(updated);
+                setUsersById((prev) => ({ ...prev, [updated.uid]: updated }));
               }
               navigate('photo', created.id);
             }}
@@ -1530,7 +1589,10 @@ export default function App() {
             onToggleBrowserNotif={() => void handleToggleBrowserNotif()}
             onOpenPhoto={(id) => navigate('photo', id)}
             onOpenAdmin={() => navigate('admin')}
-            onProfileUpdated={(updated) => setProfile(updated)}
+            onProfileUpdated={(updated) => {
+              setProfile(updated);
+              setUsersById((prev) => ({ ...prev, [updated.uid]: updated }));
+            }}
             onSignIn={() => void handleSignIn()}
             onOpenRegister={() => navigate('register')}
             onSignOut={() => void handleSignOut()}
@@ -1555,11 +1617,32 @@ export default function App() {
             displayName={profile?.displayName || user?.displayName || 'Administrator'}
             isAdmin={isAdmin}
             photos={allPhotos}
+            collections={collections}
             siteConfig={siteConfig}
             announcements={announcements}
             onSignIn={() => void handleSignIn()}
             onOpenPhoto={(id) => navigate('photo', id)}
+            onOpenCollection={(id) => navigate('collection', id)}
+            onPhotoUpdated={(updated) =>
+              setCommunityPhotos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+            }
             onPhotoDeleted={(id) => setCommunityPhotos((prev) => prev.filter((p) => p.id !== id))}
+            onUserRankUpdated={(uid, customRank, rankColor) => {
+              if (user && uid === user.uid) {
+                setProfile((prev) => (prev ? { ...prev, customRank, rankColor } : prev));
+              }
+              setUsersById((prev) =>
+                prev[uid] ? { ...prev, [uid]: { ...prev[uid], customRank, rankColor } } : prev
+              );
+            }}
+            onUserBanUpdated={(uid, ban) => {
+              if (user && uid === user.uid) {
+                setProfile((prev) => (prev ? { ...prev, ...ban } : prev));
+              }
+              setUsersById((prev) =>
+                prev[uid] ? { ...prev, [uid]: { ...prev[uid], ...ban } } : prev
+              );
+            }}
             onNotify={notify}
           />
         )}
@@ -1567,6 +1650,7 @@ export default function App() {
         {route.view === 'ranking' && (
           <RankingView
             photos={allPhotos}
+            usersById={usersById}
             onOpenPhoto={(id) => navigate('photo', id)}
             onFilterByBrand={(brand) => {
               setBrandFilter(brand);
@@ -1584,6 +1668,9 @@ export default function App() {
           <PhotoDetailView
             photo={activePhoto}
             allPhotos={allPhotos}
+            collections={collections}
+            usersById={usersById}
+            currentProfile={profile}
             relatedPhotos={allPhotos.filter(
               (p) =>
                 p.id !== activePhoto.id &&
@@ -1599,6 +1686,7 @@ export default function App() {
             onPrev={() => navigate('photo', allPhotos[activePhotoIndex - 1].id)}
             onNext={() => navigate('photo', allPhotos[activePhotoIndex + 1].id)}
             onOpenPhoto={(id) => navigate('photo', id)}
+            onOpenCollection={(id) => navigate('collection', id)}
             onToggleFavorite={toggleFavorite}
             onSignIn={() => void handleSignIn()}
             onFilterByVehicle={(brand) => {
@@ -1664,6 +1752,9 @@ export default function App() {
             </button>
             <button type="button" onClick={() => navigate('maps')} className="hover:text-slate-900 dark:hover:text-slate-100">
               Mapy
+            </button>
+            <button type="button" onClick={() => navigate('collections')} className="hover:text-slate-900 dark:hover:text-slate-100">
+              Kolekcje
             </button>
             <button type="button" onClick={() => navigate('ranking')} className="hover:text-slate-900 dark:hover:text-slate-100">
               Ranking

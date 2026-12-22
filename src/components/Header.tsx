@@ -12,6 +12,7 @@ const NAV_ITEMS: { id: AppView; label: string }[] = [
   { id: 'gallery', label: 'Galeria' },
   { id: 'vehicles', label: 'Pojazdy' },
   { id: 'maps', label: 'Mapy' },
+  { id: 'collections', label: 'Kolekcje' },
   { id: 'ranking', label: 'Ranking' },
   { id: 'upload', label: 'Dodaj' },
 ];
@@ -20,7 +21,8 @@ export function Header({ activeView, isSignedIn, onNavigate, onSignIn }: HeaderP
   const isNavActive = (id: AppView) =>
     activeView === id ||
     (id === 'gallery' && activeView === 'photo') ||
-    (id === 'vehicles' && activeView === 'vehicle');
+    (id === 'vehicles' && activeView === 'vehicle') ||
+    (id === 'collections' && activeView === 'collection');
 
   return (
     <>

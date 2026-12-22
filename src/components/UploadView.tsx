@@ -1,16 +1,17 @@
 import { User } from 'firebase/auth';
-import { Check, Link as LinkIcon, Upload } from 'lucide-react';
+import { Ban, Check, Link as LinkIcon, Upload } from 'lucide-react';
 import { ChangeEvent, DragEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import { isCloudinaryConfigured } from '../lib/cloudinary';
 import { uploadScreenshotAndCreateDoc } from '../lib/firestoreApi';
 import { CompressedImageBundle, compressScreenshot } from '../lib/imageUtils';
-import { FIELD_LIMITS, isValidImageUrl } from '../lib/validation';
+import { FIELD_LIMITS, isUserBanned, isValidImageUrl } from '../lib/validation';
 import {
   CATEGORY_LABELS,
   PhotoRecord,
   POPULAR_BRANDS,
   POPULAR_MAPS,
   SimulatorVersion,
+  UserProfile,
   VehicleCategory,
 } from '../types';
 
@@ -32,6 +33,7 @@ export interface UploadPrefill {
 
 interface UploadViewProps {
   user: User | null;
+  currentProfile?: UserProfile | null;
   displayName: string;
   existingPhotos?: PhotoRecord[];
   prefill?: UploadPrefill | null;
@@ -43,6 +45,7 @@ interface UploadViewProps {
 
 export function UploadView({
   user,
+  currentProfile,
   displayName,
   existingPhotos = [],
   prefill,
@@ -261,6 +264,23 @@ export function UploadView({
         >
           Zaloguj się
         </button>
+      </div>
+    );
+  }
+
+  if (isUserBanned(currentProfile)) {
+    return (
+      <div className="mx-auto max-w-xl py-16 text-center space-y-4">
+        <Ban className="h-9 w-9 mx-auto text-rose-600 dark:text-rose-400" aria-hidden="true" />
+        <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100">
+          Dodawanie zdjęć jest zablokowane
+        </h1>
+        <p className="text-sm text-slate-600 dark:text-slate-400">
+          {currentProfile?.bannedUntil
+            ? `Twoje konto ma blokadę do dnia ${currentProfile.bannedUntil}.`
+            : 'Twoje konto ma bezterminową blokadę publikowania.'}
+          {currentProfile?.banReason ? ` Powód: ${currentProfile.banReason}` : ''}
+        </p>
       </div>
     );
   }

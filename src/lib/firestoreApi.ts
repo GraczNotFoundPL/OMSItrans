@@ -23,10 +23,12 @@ import {
   AdminEntry,
   AnnouncementRecord,
   AnnouncementTone,
+  CollectionRecord,
   CommentRecord,
   DEFAULT_SITE_CONFIG,
   NotificationRecord,
   PhotoRecord,
+  RankColor,
   ReportReason,
   ReportRecord,
   ReportStatus,
@@ -45,6 +47,7 @@ const ADMINS_COL = 'admins';
 const REPORTS_COL = 'reports';
 const SITE_CONFIG_COL = 'siteConfig';
 const ANNOUNCEMENTS_COL = 'announcements';
+const COLLECTIONS_COL = 'collections';
 
 const fullImageCache = new Map<string, string>();
 
@@ -131,6 +134,62 @@ export async function revokeAdminRole(targetUid: string): Promise<void> {
     await deleteDoc(doc(db, ADMINS_COL, targetUid));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function setUserRank(
+  targetUid: string,
+  customRank: string,
+  rankColor: RankColor
+): Promise<{ customRank: string; rankColor: RankColor }> {
+  const path = `${USERS_COL}/${targetUid}`;
+  const cleanRank = clampText(customRank, 40);
+  try {
+    await updateDoc(doc(db, USERS_COL, targetUid), {
+      customRank: cleanRank,
+      rankColor,
+      updatedAt: serverTimestamp(),
+    });
+    return { customRank: cleanRank, rankColor };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function setUserBanStatus(
+  targetUid: string,
+  input: {
+    banned: boolean;
+    bannedUntil: string;
+    bannedUntilMs: number;
+    banReason: string;
+  }
+): Promise<{
+  banned: boolean;
+  bannedUntil: string;
+  bannedUntilMs: number;
+  banReason: string;
+}> {
+  const path = `${USERS_COL}/${targetUid}`;
+  const cleanUntil = input.banned ? clampText(input.bannedUntil, 40) : '';
+  const cleanMs = input.banned && input.bannedUntilMs > 0 ? input.bannedUntilMs : 0;
+  const cleanReason = input.banned ? clampText(input.banReason, 240) : '';
+  try {
+    await updateDoc(doc(db, USERS_COL, targetUid), {
+      banned: input.banned,
+      bannedUntil: cleanUntil,
+      bannedUntilMs: cleanMs,
+      banReason: cleanReason,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      banned: input.banned,
+      bannedUntil: cleanUntil,
+      bannedUntilMs: cleanMs,
+      banReason: cleanReason,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -929,6 +988,111 @@ export async function deleteAnnouncement(id: string): Promise<void> {
   const path = `${ANNOUNCEMENTS_COL}/${id}`;
   try {
     await deleteDoc(doc(db, ANNOUNCEMENTS_COL, id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function setPhotoFeatured(
+  photoId: string,
+  featured: boolean,
+  featuredLabel = 'Zdjęcie tygodnia'
+): Promise<{ featured: boolean; featuredLabel: string }> {
+  const path = `${PHOTOS_COL}/${photoId}`;
+  const cleanLabel = featured ? clampText(featuredLabel || 'Zdjęcie tygodnia', 40) : '';
+  try {
+    await updateDoc(doc(db, PHOTOS_COL, photoId), {
+      featured,
+      featuredLabel: cleanLabel,
+      updatedAt: serverTimestamp(),
+    });
+    return { featured, featuredLabel: cleanLabel };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function setPhotoCollections(
+  photoId: string,
+  collectionIds: string[]
+): Promise<string[]> {
+  const path = `${PHOTOS_COL}/${photoId}`;
+  const cleanIds = Array.from(new Set(collectionIds.filter(Boolean))).slice(0, 12);
+  try {
+    await updateDoc(doc(db, PHOTOS_COL, photoId), {
+      collectionIds: cleanIds,
+      updatedAt: serverTimestamp(),
+    });
+    return cleanIds;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export function subscribeCollections(
+  onData: (items: CollectionRecord[]) => void,
+  maxItems = 40
+): () => void {
+  const q = query(
+    collection(db, COLLECTIONS_COL),
+    orderBy('createdAt', 'desc'),
+    limit(Math.min(maxItems, 50))
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => ({ ...(d.data() as CollectionRecord), id: d.id })));
+    },
+    () => {
+      onData([]);
+    }
+  );
+}
+
+export async function createCollection(
+  user: User,
+  input: { title: string; description: string; coverUrl?: string }
+): Promise<CollectionRecord> {
+  const id = makeSafeId('col');
+  const path = `${COLLECTIONS_COL}/${id}`;
+  const payload: CollectionRecord = {
+    id,
+    title: clampText(input.title, 80),
+    description: clampText(input.description, 400),
+    coverUrl: clampText(input.coverUrl || '', 500),
+    createdBy: user.uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, COLLECTIONS_COL, id), payload);
+    return { ...payload, createdAt: new Date(), updatedAt: new Date() };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCollection(
+  id: string,
+  input: { title: string; description: string; coverUrl?: string }
+): Promise<void> {
+  const path = `${COLLECTIONS_COL}/${id}`;
+  try {
+    await updateDoc(doc(db, COLLECTIONS_COL, id), {
+      title: clampText(input.title, 80),
+      description: clampText(input.description, 400),
+      coverUrl: clampText(input.coverUrl || '', 500),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCollection(id: string): Promise<void> {
+  const path = `${COLLECTIONS_COL}/${id}`;
+  try {
+    await deleteDoc(doc(db, COLLECTIONS_COL, id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

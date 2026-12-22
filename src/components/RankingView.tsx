@@ -1,11 +1,13 @@
 import { Star, Trophy } from 'lucide-react';
 import { useMemo } from 'react';
 import { formatAverageRating } from '../lib/validation';
-import { PhotoRecord } from '../types';
+import { PhotoRecord, UserProfile } from '../types';
 import { FastImage } from './FastImage';
+import { RankBadge } from './RankBadge';
 
 interface RankingViewProps {
   photos: PhotoRecord[];
+  usersById?: Record<string, UserProfile>;
   onOpenPhoto: (id: string) => void;
   onFilterByBrand: (brand: string) => void;
   onFilterByMap: (mapName: string) => void;
@@ -23,6 +25,7 @@ interface RankRow {
 
 export function RankingView({
   photos,
+  usersById = {},
   onOpenPhoto,
   onFilterByBrand,
   onFilterByMap,
@@ -301,13 +304,20 @@ export function RankingView({
                 onClick={() => row.isUid && onOpenProfile(row.key)}
                 className="w-full flex items-center justify-between gap-3 px-5 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 disabled:cursor-default disabled:hover:bg-transparent transition-colors"
               >
-                <span className="flex items-center gap-3 min-w-0">
-                  <span className="font-mono text-xs text-slate-400 tabular-nums w-4">
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="font-mono text-xs text-slate-400 tabular-nums w-4 shrink-0">
                     {idx + 1}.
                   </span>
                   <span className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
                     {row.label}
                   </span>
+                  {row.isUid && usersById[row.key]?.customRank && (
+                    <RankBadge
+                      rank={usersById[row.key].customRank}
+                      color={usersById[row.key].rankColor}
+                      size="xs"
+                    />
+                  )}
                 </span>
                 <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                   {row.count} · {formatAverageRating(row.ratingSum, row.ratingCount)}
