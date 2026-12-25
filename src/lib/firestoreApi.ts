@@ -23,6 +23,7 @@ import {
   AdminEntry,
   AnnouncementRecord,
   AnnouncementTone,
+  AuthProvider,
   CollectionRecord,
   CommentRecord,
   DEFAULT_SITE_CONFIG,
@@ -240,13 +241,33 @@ function clearPendingRegistrationProfile(uid: string): void {
   }
 }
 
+function detectAuthProvider(user: User): AuthProvider {
+  if (user.providerData.some((p) => p.providerId === 'google.com')) {
+    return 'google';
+  }
+  return 'password';
+}
+
 export async function ensureUserProfile(user: User): Promise<UserProfile> {
   const path = `${USERS_COL}/${user.uid}`;
+  const authProvider = detectAuthProvider(user);
   try {
     const snap = await getDoc(doc(db, USERS_COL, user.uid));
     if (snap.exists()) {
       clearPendingRegistrationProfile(user.uid);
-      return snap.data() as UserProfile;
+      const existingData = snap.data() as UserProfile;
+      if (!existingData.authProvider && user.emailVerified) {
+        try {
+          await updateDoc(doc(db, USERS_COL, user.uid), {
+            authProvider,
+            updatedAt: serverTimestamp(),
+          });
+          return { ...existingData, authProvider };
+        } catch {
+          return existingData;
+        }
+      }
+      return existingData;
     }
     const pending = readPendingRegistrationProfile(user.uid);
     const newProfile: UserProfile = {
@@ -260,6 +281,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       favoriteMap: clampText(pending?.favoriteMap || '', FIELD_LIMITS.favoriteMap),
       favoriteVehicle: clampText(pending?.favoriteVehicle || '', FIELD_LIMITS.favoriteVehicle),
       role: 'user',
+      authProvider,
       photosCount: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

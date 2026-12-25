@@ -106,6 +106,7 @@ service cloud.firestore {
           'favoriteMap',
           'favoriteVehicle',
           'role',
+          'authProvider',
           'photosCount',
           'customRank',
           'rankColor',
@@ -125,6 +126,7 @@ service cloud.firestore {
         data.favoriteMap is string && data.favoriteMap.size() <= 80 &&
         data.favoriteVehicle is string && data.favoriteVehicle.size() <= 80 &&
         data.role == 'user' &&
+        (!('authProvider' in data) || data.authProvider in ['google', 'password']) &&
         data.photosCount is number && data.photosCount >= 0 && data.photosCount <= 100000 &&
         (!('customRank' in data) || (data.customRank is string && data.customRank.size() <= 40)) &&
         (!('rankColor' in data) || data.rankColor in ['amber', 'sky', 'emerald', 'rose', 'violet', 'slate']) &&
@@ -573,6 +575,11 @@ service cloud.firestore {
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['photosCount', 'updatedAt']) &&
                 (incoming().photosCount == existing().photosCount + 1 || incoming().photosCount == existing().photosCount - 1)
+              ) ||
+              (
+                !('authProvider' in existing()) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['authProvider', 'updatedAt']) &&
+                incoming().authProvider in ['google', 'password']
               )
             )
           ) ||

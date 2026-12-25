@@ -135,6 +135,8 @@ export const RANK_PRESETS: RankPreset[] = [
   { label: 'Zaufany użytkownik', color: 'sky' },
 ];
 
+export type AuthProvider = 'google' | 'password';
+
 export interface UserProfile {
   uid: string;
   displayName: string;
@@ -144,6 +146,7 @@ export interface UserProfile {
   favoriteVehicle: string;
   city?: string;
   role: 'user';
+  authProvider?: AuthProvider;
   customRank?: string;
   rankColor?: RankColor;
   banned?: boolean;

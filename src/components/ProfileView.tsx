@@ -1,5 +1,5 @@
 import { User } from 'firebase/auth';
-import { Ban, Bell, Camera, Loader2, LogOut, Shield, Star, Trash2 } from 'lucide-react';
+import { Ban, Bell, Camera, Loader2, LogOut, Mail, Shield, Star, Trash2 } from 'lucide-react';
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import { uploadBlobToCloudinary } from '../lib/cloudinary';
 import { fetchUserProfile, updateUserProfile } from '../lib/firestoreApi';
@@ -331,6 +331,31 @@ export function ProfileView({
                       ·
                     </span>
                     Pojazd: {profile.favoriteVehicle}
+                  </>
+                )}
+                {(isOwnProfile || isAdmin) && profile?.authProvider && (
+                  <>
+                    <span className="mx-1.5 text-slate-300 dark:text-slate-700" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="inline-flex items-center gap-1 align-middle text-slate-600 dark:text-slate-300">
+                      {profile.authProvider === 'google' ? (
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-sm bg-slate-900 dark:bg-slate-100 text-[9px] font-bold text-white dark:text-slate-950 leading-none"
+                          >
+                            G
+                          </span>
+                          Konto Google
+                        </>
+                      ) : (
+                        <>
+                          <Mail className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          Konto e-mail
+                        </>
+                      )}
+                    </span>
                   </>
                 )}
               </p>
