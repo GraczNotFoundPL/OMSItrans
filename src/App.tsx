@@ -1,22 +1,20 @@
 import { onAuthStateChanged, sendEmailVerification, signOut, User } from 'firebase/auth';
 import {
   ArrowRight,
-  Bell,
   Bookmark,
   ChevronLeft,
   ChevronRight,
+  FolderHeart,
   LayoutGrid,
   List,
   Megaphone,
   MessageSquare,
-  Moon,
   Pin,
+  PlusSquare,
   Search,
-  Shield,
   Shuffle,
   SlidersHorizontal,
   Star,
-  Sun,
   Wrench,
   X,
 } from 'lucide-react';
@@ -596,7 +594,7 @@ export default function App() {
 
   if (siteConfig.maintenanceEnabled && !authReady) {
     return (
-      <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0B0D11]" aria-busy="true" />
+      <div className="min-h-screen bg-[#F1F5F9] dark:bg-[#070D17]" aria-busy="true" />
     );
   }
 
@@ -621,10 +619,10 @@ export default function App() {
         {toast && (
           <div
             role="status"
-            className={`animate-toast-in fixed bottom-6 right-4 z-50 max-w-sm rounded-xl border px-4 py-3 text-xs font-medium shadow-lg ${
+            className={`animate-toast-in fixed bottom-6 right-4 z-50 max-w-sm rounded-2xl border px-4 py-3 text-xs font-medium shadow-lg ${
               toast.tone === 'error'
                 ? 'border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950 text-rose-900 dark:text-rose-100'
-                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1C212B] text-slate-900 dark:text-slate-100'
+                : 'border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] text-[#0F172A] dark:text-[#E8EEF5]'
             }`}
           >
             {toast.msg}
@@ -634,21 +632,42 @@ export default function App() {
     );
   }
 
+  const secondarySpotlight = spotlightPhotos
+    .filter((_, idx) => idx !== safeSpotlightIndex)
+    .slice(0, 2);
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7F8FA] text-[#0F172A] dark:bg-[#0B0D11] dark:text-[#F1F5F9] pb-16 md:pb-0">
+    <div className="min-h-screen flex flex-col bg-[#F1F5F9] text-[#0F172A] dark:bg-[#070D17] dark:text-[#E8EEF5] pb-16 lg:pb-0 lg:pl-[252px]">
       <Header
         activeView={route.view}
         isSignedIn={Boolean(user)}
+        isAdmin={isAdmin}
+        darkMode={darkMode}
+        unreadCount={unreadCount}
+        stats={{
+          photos: allPhotos.length,
+          brands: availableBrands.length,
+          maps: availableMaps.length,
+          comments: totalCommentsCount,
+        }}
         onNavigate={(view) => navigate(view)}
         onSignIn={() => void handleSignIn()}
+        onToggleTheme={toggleTheme}
+        onOpenNotifications={() => {
+          if (!user) {
+            void handleSignIn();
+          } else {
+            setNotifOpen(true);
+          }
+        }}
       />
 
-      {/* Slim workspace utility bar: search, notifications, dark theme */}
-      <div className="border-b border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0F1218]">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
-          <div className="relative flex-1 max-w-md">
+      {/* Sticky command search strip */}
+      <div className="sticky top-14 lg:top-0 z-30 border-b border-[#DCE3EC] dark:border-[#1E2B3D] bg-[#F1F5F9]/90 dark:bg-[#070D17]/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+          <div className="relative flex-1 max-w-xl">
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"
               aria-hidden="true"
             />
             <input
@@ -658,99 +677,47 @@ export default function App() {
                 setSearchQuery(e.target.value);
                 if (route.view !== 'gallery') navigate('gallery');
               }}
-              placeholder="Szukaj modelu, linii, #taboru lub mapy…"
+              placeholder="Szukaj modelu, linii, #taboru, operatora lub mapy…"
               aria-label="Szukaj w galerii"
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F7F8FA] dark:bg-[#13161C] pl-9 pr-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              className="w-full rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] pl-10 pr-4 py-2 text-sm text-[#0F172A] dark:text-[#E8EEF5] placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0B5FFF] transition-shadow"
             />
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => navigate('admin')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap min-h-[36px] ${
-                  route.view === 'admin'
-                    ? 'border-amber-500 bg-amber-600 text-white'
-                    : 'border-amber-500/40 bg-amber-50/70 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20'
-                }`}
-              >
-                <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Panel admina</span>
-              </button>
-            )}
-
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={openRandomPhoto}
               disabled={allPhotos.length === 0}
               title="Losowe zdjęcie"
               aria-label="Otwórz losowe zdjęcie"
-              className="inline-flex items-center justify-center p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors min-h-[36px] min-w-[36px]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0B5FFF] hover:text-[#0B5FFF] dark:hover:text-[#60A5FA] disabled:opacity-40 transition-colors min-h-[38px]"
             >
               <Shuffle className="h-4 w-4" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!user) {
-                  void handleSignIn();
-                } else {
-                  setNotifOpen(true);
-                }
-              }}
-              aria-label={`Powiadomienia (${unreadCount} nieprzeczytanych)`}
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[36px]"
-            >
-              <Bell className="h-4 w-4" aria-hidden="true" />
-              {unreadCount > 0 && (
-                <span className="font-mono tabular-nums text-amber-700 dark:text-amber-400 font-semibold">
-                  {unreadCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={darkMode ? 'Przełącz na jasny motyw' : 'Przełącz na ciemny motyw'}
-              className="group inline-flex items-center justify-center p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[36px] min-w-[36px]"
-            >
-              <span
-                key={darkMode ? 'sun' : 'moon'}
-                className="inline-flex transition-transform duration-300 group-hover:rotate-12"
-              >
-                {darkMode ? (
-                  <Sun className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <Moon className="h-4 w-4" aria-hidden="true" />
-                )}
-              </span>
+              <span className="hidden sm:inline">Losuj kadr</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* Main Content */}
+      {/* Email verification / Maintenance admin banners */}
       {user && !emailVerified && (
-        <div className="border-b border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30">
-          <div className="mx-auto max-w-7xl px-4 py-2.5 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+        <div className="border-b border-[#BFDBFE] dark:border-[#1E3A8A] bg-[#EFF6FF] dark:bg-[#0B1D3A]">
+          <div className="mx-auto max-w-[1380px] px-4 py-2.5 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-2 text-xs text-[#0F172A] dark:text-blue-100">
             <span>
               Potwierdź swój adres e-mail ({user.email}), aby dodawać zdjęcia, oceny i komentarze.
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => void handleResendVerification()}
-                className="font-semibold underline hover:no-underline"
+                className="font-semibold underline hover:text-[#0B5FFF] dark:hover:text-[#60A5FA]"
               >
                 Wyślij link ponownie
               </button>
               <button
                 type="button"
                 onClick={() => void handleRefreshVerification()}
-                className="px-2.5 py-1 rounded-md bg-amber-600 text-white font-semibold hover:bg-amber-700"
+                className="px-3 py-1 rounded-xl bg-[#0B5FFF] text-white font-semibold hover:bg-[#094AD0]"
               >
                 Sprawdź ponownie
               </button>
@@ -760,8 +727,8 @@ export default function App() {
       )}
 
       {siteConfig.maintenanceEnabled && isAdmin && (
-        <div className="border-b border-amber-300 dark:border-amber-800 bg-amber-100/90 dark:bg-amber-950/50">
-          <div className="mx-auto max-w-7xl px-4 py-2 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 dark:text-amber-200">
+        <div className="border-b border-rose-300 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40">
+          <div className="mx-auto max-w-[1380px] px-4 py-2 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900 dark:text-rose-200">
             <span className="inline-flex items-center gap-2 font-medium">
               <Wrench className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               Przerwa techniczna aktywna — inni użytkownicy widzą ekran blokady.
@@ -779,42 +746,52 @@ export default function App() {
 
       <main
         key={`${route.view}:${route.param || ''}`}
-        className="animate-view-enter mx-auto w-full max-w-7xl flex-1 px-4 pt-6 sm:px-6 lg:px-8"
+        className="animate-view-enter mx-auto w-full max-w-[1380px] flex-1 px-4 pt-6 sm:px-6 lg:px-8"
       >
         {route.view === 'gallery' && (
-          <div className="space-y-8 pb-10">
-            {/* Homepage Announcements */}
+          <div className="space-y-8 pb-12">
+            {/* Clean Bento Announcements */}
             {visibleAnnouncements.length > 0 && (
               <section aria-label="Ogłoszenia administracji" className="space-y-2.5">
                 {visibleAnnouncements.map((ann) => {
-                  const borderAccent =
+                  const toneLabel =
                     ann.tone === 'warning'
-                      ? 'border-l-amber-500 bg-amber-50/70 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-900/50'
+                      ? 'Ważne'
                       : ann.tone === 'success'
-                      ? 'border-l-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-900/50'
-                      : 'border-l-sky-500 bg-white dark:bg-[#13161C] border-slate-200 dark:border-slate-800';
-                  const iconColor =
+                      ? 'Nowość'
+                      : 'Informacja';
+                  const toneClasses =
                     ann.tone === 'warning'
-                      ? 'text-amber-700 dark:text-amber-400'
+                      ? 'border-rose-200 dark:border-rose-900/70 bg-rose-50/90 dark:bg-rose-950/30'
                       : ann.tone === 'success'
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-sky-700 dark:text-sky-400';
+                      ? 'border-teal-200 dark:border-teal-900/70 bg-teal-50/90 dark:bg-teal-950/30'
+                      : 'border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522]';
+                  const badgeClasses =
+                    ann.tone === 'warning'
+                      ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/50 dark:text-rose-300'
+                      : ann.tone === 'success'
+                      ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/50 dark:text-teal-300'
+                      : 'bg-[#EBF2FF] text-[#0B5FFF] dark:bg-[#0B5FFF]/20 dark:text-[#60A5FA]';
                   return (
                     <div
                       key={ann.id}
-                      className={`rounded-xl border border-l-4 px-4 py-3.5 flex items-start gap-3 ${borderAccent}`}
+                      className={`rounded-2xl border px-4 py-3.5 flex items-start gap-3 ${toneClasses}`}
                     >
-                      <Megaphone
-                        className={`h-4 w-4 mt-0.5 shrink-0 ${iconColor}`}
-                        aria-hidden="true"
-                      />
+                      <span
+                        className={`mt-0.5 flex h-7 w-7 items-center justify-center rounded-lg shrink-0 ${badgeClasses}`}
+                      >
+                        <Megaphone className="h-3.5 w-3.5" aria-hidden="true" />
+                      </span>
                       <div className="flex-1 min-w-0 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                          <span className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${badgeClasses}`}>
+                            {toneLabel}
+                          </span>
+                          <h2 className="font-semibold text-[#0F172A] dark:text-[#E8EEF5]">
                             {ann.title}
                           </h2>
                           {ann.pinned && (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0B5FFF] dark:text-[#60A5FA]">
                               <Pin className="h-3 w-3" aria-hidden="true" />
                               Przypięte
                             </span>
@@ -823,7 +800,7 @@ export default function App() {
                             {formatRelativeTime(ann.createdAt)}
                           </span>
                         </div>
-                        <p className="text-xs sm:text-[13px] leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
+                        <p className="text-xs sm:text-[13px] leading-relaxed text-slate-600 dark:text-slate-300 whitespace-pre-wrap">
                           {ann.body}
                         </p>
                       </div>
@@ -831,7 +808,7 @@ export default function App() {
                         type="button"
                         onClick={() => dismissAnnouncement(ann.id)}
                         aria-label={`Zamknij ogłoszenie ${ann.title}`}
-                        className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
+                        className="p-1 rounded-lg text-slate-400 hover:text-[#0F172A] dark:hover:text-white transition-colors shrink-0"
                       >
                         <X className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -841,293 +818,289 @@ export default function App() {
               </section>
             )}
 
-            {/* Cinema Spotlight Showcase + Thumbnail Switcher + Marquee */}
+            {/* Asymmetric Bento Showcase Hero */}
             {!hasActiveFilters && featuredPhoto && (
-              <section className="space-y-4">
-                <div
-                  className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#0B0D11]"
-                  onMouseEnter={() => setSpotlightPaused(true)}
-                  onMouseLeave={() => setSpotlightPaused(false)}
-                >
-                  <div
-                    key={featuredPhoto.id}
-                    className="animate-stage-in relative aspect-[16/10] sm:aspect-[21/10] lg:aspect-[24/9] w-full overflow-hidden"
-                  >
-                    <div className="h-full w-full animate-ken-burns">
-                      <FastImage
-                        src={featuredFullUrl || featuredPhoto.imageUrl}
-                        alt={`${featuredPhoto.vehicleModel} na mapie ${featuredPhoto.mapName}`}
-                        aspectClass="h-full w-full"
-                        priority
-                        fallbackTitle={featuredPhoto.vehicleModel}
+              <section
+                aria-label="Wyróżnione kadry"
+                className="space-y-4"
+                onMouseEnter={() => setSpotlightPaused(true)}
+                onMouseLeave={() => setSpotlightPaused(false)}
+              >
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+                  {/* Main 8-col Featured Photo Stage */}
+                  <div className="xl:col-span-8 relative overflow-hidden rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-slate-900 min-h-[300px] sm:min-h-[380px] group">
+                    <button
+                      type="button"
+                      onClick={() => navigate('photo', featuredPhoto.id)}
+                      aria-label={`Otwórz zdjęcie ${featuredPhoto.vehicleModel}`}
+                      className="block h-full w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0B5FFF]"
+                    >
+                      <div key={featuredPhoto.id} className="animate-stage-in h-full w-full">
+                        <div className="h-full w-full transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]">
+                          <FastImage
+                            src={featuredFullUrl || featuredPhoto.imageUrl}
+                            alt={`${featuredPhoto.vehicleModel} na mapie ${featuredPhoto.mapName}`}
+                            aspectClass="aspect-[16/10] sm:aspect-[16/9] xl:aspect-auto xl:h-[400px]"
+                            priority
+                            fallbackTitle={featuredPhoto.vehicleModel}
+                          />
+                        </div>
+                      </div>
+                      <div
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-[#070D17]/90 via-[#070D17]/40 to-transparent"
+                        aria-hidden="true"
                       />
+                    </button>
+
+                    {/* Top-left featured badge */}
+                    <div className="pointer-events-none absolute top-4 left-4 flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B5FFF] px-2.5 py-1 text-xs font-semibold text-white shadow-sm">
+                        <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                        {featuredPhoto.featured
+                          ? featuredPhoto.featuredLabel || 'Zdjęcie tygodnia'
+                          : 'Wyróżniony kadr'}
+                      </span>
+                      <span className="inline-flex items-center rounded-lg bg-[#070D17]/70 backdrop-blur-md px-2.5 py-1 font-mono text-[11px] font-semibold text-white">
+                        {featuredPhoto.simulator}
+                      </span>
                     </div>
-                  </div>
 
-                  {/* Measured dark contrast scrim */}
-                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/15" />
-
-                  {/* Carousel controls */}
-                  {spotlightPhotos.length > 1 && (
-                    <div className="hidden sm:flex items-center gap-1.5 absolute top-4 right-4 z-10">
-                      <button
-                        type="button"
-                        aria-label="Poprzedni slajd"
-                        onClick={() =>
-                          setSpotlightIndex(
-                            (prev) => (prev - 1 + spotlightPhotos.length) % spotlightPhotos.length
-                          )
-                        }
-                        className="p-2 rounded-lg bg-black/55 hover:bg-black/80 text-white backdrop-blur-sm transition-all hover:scale-105 active:scale-95"
-                      >
-                        <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Następny slajd"
-                        onClick={() =>
-                          setSpotlightIndex((prev) => (prev + 1) % spotlightPhotos.length)
-                        }
-                        className="p-2 rounded-lg bg-black/55 hover:bg-black/80 text-white backdrop-blur-sm transition-all hover:scale-105 active:scale-95"
-                      >
-                        <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Spotlight content anchored bottom */}
-                  <div
-                    key={`meta-${featuredPhoto.id}`}
-                    className="animate-fade-up absolute inset-x-0 bottom-0 p-5 sm:p-8 lg:p-10 flex flex-col md:flex-row md:items-end justify-between gap-5"
-                  >
-                    <div className="max-w-2xl space-y-2">
-                      {featuredPhoto.featured && (
-                        <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300">
-                          <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                          {featuredPhoto.featuredLabel || 'Zdjęcie tygodnia'}
-                        </p>
-                      )}
-                      <p className="text-xs font-medium text-amber-300/95">
-                        OMSI 2 &amp; OpenOMSI
-                        <span className="mx-2 text-white/40" aria-hidden="true">
-                          ·
+                    {/* Top-right slide controls */}
+                    {spotlightPhotos.length > 1 && (
+                      <div className="absolute top-4 right-4 flex items-center gap-1.5">
+                        <span className="rounded-lg bg-[#070D17]/65 backdrop-blur-md px-2.5 py-1.5 font-mono text-[11px] font-semibold text-white tabular-nums">
+                          {String(safeSpotlightIndex + 1).padStart(2, '0')}/{String(spotlightPhotos.length).padStart(2, '0')}
                         </span>
-                        {featuredPhoto.mapName}
-                        {featuredPhoto.line ? ` · Linia ${featuredPhoto.line}` : ''}
-                        <span className="mx-2 text-white/40" aria-hidden="true">
-                          ·
-                        </span>
-                        {featuredPhoto.operator}
-                      </p>
-                      <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white text-balance leading-[1.06]">
-                        {featuredPhoto.vehicleModel}
-                        {featuredPhoto.fleetNumber && (
-                          <span className="ml-2.5 font-mono text-xl sm:text-3xl font-medium text-amber-400 tabular-nums">
-                            #{featuredPhoto.fleetNumber}
-                          </span>
-                        )}
-                      </h1>
-                      {featuredPhoto.description && (
-                        <p className="hidden sm:block text-sm text-slate-200/90 max-w-[58ch] line-clamp-2">
-                          {featuredPhoto.description}
-                        </p>
-                      )}
-                    </div>
+                        <button
+                          type="button"
+                          aria-label="Poprzedni slajd"
+                          onClick={() =>
+                            setSpotlightIndex(
+                              (prev) =>
+                                (prev - 1 + spotlightPhotos.length) % spotlightPhotos.length
+                            )
+                          }
+                          className="p-1.5 rounded-lg bg-[#070D17]/65 hover:bg-[#0B5FFF] backdrop-blur-md text-white transition-colors"
+                        >
+                          <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Następny slajd"
+                          onClick={() =>
+                            setSpotlightIndex((prev) => (prev + 1) % spotlightPhotos.length)
+                          }
+                          className="p-1.5 rounded-lg bg-[#070D17]/65 hover:bg-[#0B5FFF] backdrop-blur-md text-white transition-colors"
+                        >
+                          <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
 
-                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    {/* Bottom overlay caption plate */}
+                    <div
+                      key={`meta-${featuredPhoto.id}`}
+                      className="animate-fade-up pointer-events-none absolute inset-x-0 bottom-0 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4"
+                    >
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight truncate">
+                            {featuredPhoto.vehicleModel}
+                          </h1>
+                          {featuredPhoto.fleetNumber && (
+                            <span className="inline-flex items-center rounded-lg bg-white/15 backdrop-blur-md border border-white/20 px-2 py-0.5 font-mono text-sm font-bold text-white tabular-nums">
+                              #{featuredPhoto.fleetNumber}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs sm:text-sm text-slate-200 truncate">
+                          {featuredPhoto.mapName}
+                          {featuredPhoto.line ? ` · Linia ${featuredPhoto.line}` : ''}
+                          {` · ${featuredPhoto.operator}`}
+                        </p>
+                      </div>
+
                       <button
                         type="button"
                         onClick={() => navigate('photo', featuredPhoto.id)}
-                        className="group inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-semibold transition-all hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap"
+                        className="pointer-events-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-white text-[#0F172A] hover:bg-[#0B5FFF] hover:text-white px-4 py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 shadow-sm"
                       >
-                        Zobacz szczegóły
-                        <ArrowRight
-                          className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
-                          aria-hidden="true"
-                        />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => navigate('upload')}
-                        className="px-4 py-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white backdrop-blur-sm text-sm font-medium transition-colors whitespace-nowrap"
-                      >
-                        Dodaj screena
+                        Zobacz kadr
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     </div>
-                  </div>
-                </div>
 
-                {/* Interactive thumbnail switcher strip with animated progress bar */}
-                {spotlightPhotos.length > 1 && (
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                    {spotlightPhotos.map((item, idx) => {
-                      const active = idx === safeSpotlightIndex;
-                      return (
+                    {/* Slide progress bar along bottom edge */}
+                    {spotlightPhotos.length > 1 && (
+                      <div className="absolute inset-x-0 bottom-0 h-1 bg-white/15">
+                        {!spotlightPaused && (
+                          <span
+                            key={`bar-${safeSpotlightIndex}`}
+                            className="animate-progress-fill block h-full w-full bg-[#3B82F6]"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right 4-col Stacked Quick-Jump Bento Cards */}
+                  <div className="xl:col-span-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-5">
+                    {secondarySpotlight.length > 0 ? (
+                      secondarySpotlight.map((item) => (
                         <button
                           key={item.id}
                           type="button"
-                          onClick={() => setSpotlightIndex(idx)}
-                          className={`group relative overflow-hidden rounded-xl border text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
-                            active
-                              ? 'border-amber-500 bg-white dark:bg-[#161A22] shadow-sm'
-                              : 'border-slate-200 dark:border-slate-800/80 bg-white/70 dark:bg-[#11141A] opacity-75 hover:opacity-100 hover:-translate-y-0.5'
-                          }`}
+                          onClick={() => navigate('photo', item.id)}
+                          className="group relative overflow-hidden rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] flex flex-col justify-between text-left hover:border-[#0B5FFF]/50 dark:hover:border-[#3B82F6]/60 hover:shadow-md transition-all min-h-[180px]"
                         >
-                          <div className="flex items-center gap-2.5 p-2">
-                            <div className="w-14 shrink-0 overflow-hidden rounded-md">
+                          <div className="relative h-full w-full flex-1 overflow-hidden bg-slate-200 dark:bg-slate-900">
+                            <div className="h-full w-full transition-transform duration-500 group-hover:scale-[1.05]">
                               <FastImage
                                 src={item.thumbUrl || item.imageUrl}
                                 alt={item.vehicleModel}
-                                aspectClass="aspect-[16/10]"
-                                fallbackTitle={item.vehicleBrand}
+                                aspectClass="h-full w-full"
+                                fallbackTitle={item.vehicleModel}
                               />
                             </div>
-                            <div className="min-w-0 flex-1">
-                              <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                {item.vehicleBrand}
-                                {item.fleetNumber ? ` #${item.fleetNumber}` : ''}
-                              </p>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                {item.mapName}
-                              </p>
+                            <div
+                              className="pointer-events-none absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-[#070D17]/85 via-[#070D17]/30 to-transparent"
+                              aria-hidden="true"
+                            />
+                            <div className="absolute inset-x-0 bottom-0 p-3.5 flex items-end justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-display text-base font-bold text-white truncate leading-tight">
+                                  {item.vehicleModel}
+                                </p>
+                                <p className="text-[11px] text-slate-200 truncate">
+                                  {item.mapName}
+                                  {item.fleetNumber ? ` · #${item.fleetNumber}` : ''}
+                                </p>
+                              </div>
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-[#070D17]/70 backdrop-blur-sm px-2 py-1 font-mono text-[11px] font-bold text-white tabular-nums shrink-0">
+                                <Star className="h-3 w-3 fill-[#3B82F6] text-[#3B82F6]" aria-hidden="true" />
+                                {formatAverageRating(item.ratingSum, item.ratingCount)}
+                              </span>
                             </div>
                           </div>
-                          {active && !spotlightPaused && (
-                            <span
-                              key={`bar-${safeSpotlightIndex}`}
-                              className="animate-progress-fill block h-[2px] w-full bg-amber-500"
-                              aria-hidden="true"
-                            />
-                          )}
-                          {active && spotlightPaused && (
-                            <span
-                              className="block h-[2px] w-full bg-amber-500/70"
-                              aria-hidden="true"
-                            />
-                          )}
                         </button>
-                      );
-                    })}
+                      ))
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => navigate('upload')}
+                          className="rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] p-5 text-left flex flex-col justify-between hover:border-[#0B5FFF] transition-colors"
+                        >
+                          <PlusSquare className="h-6 w-6 text-[#0B5FFF]" aria-hidden="true" />
+                          <div className="mt-6">
+                            <p className="font-display text-lg font-bold text-[#0F172A] dark:text-[#E8EEF5]">
+                              Dodaj swój kadr
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              Podziel się screenem z OMSI 2 lub OpenOMSI.
+                            </p>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate('collections')}
+                          className="rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] p-5 text-left flex flex-col justify-between hover:border-[#0B5FFF] transition-colors"
+                        >
+                          <FolderHeart className="h-6 w-6 text-[#0D9488]" aria-hidden="true" />
+                          <div className="mt-6">
+                            <p className="font-display text-lg font-bold text-[#0F172A] dark:text-[#E8EEF5]">
+                              Kolekcje tematyczne
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              Przeglądaj wybrane serie zdjęć z archiwum.
+                            </p>
+                          </div>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Compact Maps & Brands Route Ribbon */}
+                {(availableMaps.length > 0 || availableBrands.length > 0) && (
+                  <div
+                    aria-label="Szybki przegląd map i marek"
+                    className="marquee-wrapper overflow-hidden rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] py-2.5"
+                  >
+                    <div className="animate-marquee gap-4 pr-4 text-xs font-medium">
+                      {[0, 1].map((dup) => (
+                        <div key={dup} className="flex items-center gap-2.5 shrink-0">
+                          {availableMaps.map((m) => (
+                            <button
+                              key={`${dup}-map-${m}`}
+                              type="button"
+                              onClick={() => setMapFilter(m)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#F1F5F9] dark:bg-[#142033] px-2.5 py-1 text-slate-700 dark:text-slate-300 hover:bg-[#0B5FFF] hover:text-white transition-colors whitespace-nowrap"
+                            >
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#0B5FFF] dark:bg-[#3B82F6]" aria-hidden="true" />
+                              <span>{m}</span>
+                            </button>
+                          ))}
+                          {availableBrands.map((b) => (
+                            <button
+                              key={`${dup}-brand-${b}`}
+                              type="button"
+                              onClick={() => setBrandFilter(b)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#F1F5F9] dark:bg-[#142033] px-2.5 py-1 text-slate-700 dark:text-slate-300 hover:bg-[#0D9488] hover:text-white transition-colors whitespace-nowrap"
+                            >
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#0D9488]" aria-hidden="true" />
+                              <span>{b}</span>
+                            </button>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
-
-                {/* Animated transit routes & maps ribbon */}
-                <div
-                  aria-label="Szybki przegląd map i marek"
-                  className="marquee-wrapper overflow-hidden border-y border-slate-200 dark:border-slate-800/80 py-3"
-                >
-                  <div className="animate-marquee gap-8 pr-8 text-xs font-medium text-slate-500 dark:text-slate-400">
-                    {[0, 1].map((dup) => (
-                      <div key={dup} className="flex items-center gap-8 shrink-0">
-                        {availableMaps.map((m) => (
-                          <button
-                            key={`${dup}-map-${m}`}
-                            type="button"
-                            onClick={() => setMapFilter(m)}
-                            className="inline-flex items-center gap-2 hover:text-amber-600 dark:hover:text-amber-400 transition-colors whitespace-nowrap"
-                          >
-                            <span className="font-mono text-slate-300 dark:text-slate-700" aria-hidden="true">
-                              /
-                            </span>
-                            <span>{m}</span>
-                          </button>
-                        ))}
-                        {availableBrands.map((b) => (
-                          <button
-                            key={`${dup}-brand-${b}`}
-                            type="button"
-                            onClick={() => setBrandFilter(b)}
-                            className="inline-flex items-center gap-2 hover:text-amber-600 dark:hover:text-amber-400 transition-colors whitespace-nowrap"
-                          >
-                            <span className="font-mono text-slate-300 dark:text-slate-700" aria-hidden="true">
-                              ·
-                            </span>
-                            <span>{b}</span>
-                          </button>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Inline archive summary (clean unboxed numerals) */}
-                <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-                    <span>
-                      <strong className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                        {allPhotos.length}
-                      </strong>{' '}
-                      zdjęć
-                    </span>
-                    <span>
-                      <strong className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                        {availableBrands.length}
-                      </strong>{' '}
-                      marek pojazdów
-                    </span>
-                    <span>
-                      <strong className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                        {availableMaps.length}
-                      </strong>{' '}
-                      map
-                    </span>
-                    <span>
-                      <strong className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                        {totalCommentsCount}
-                      </strong>{' '}
-                      komentarzy
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => navigate('vehicles')}
-                    className="font-medium text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap"
-                  >
-                    Zobacz katalog pojazdów
-                  </button>
-                </div>
               </section>
             )}
 
-            {/* Category + Vehicle / Map Filter Bar */}
-            <section aria-label="Filtrowanie i sortowanie" className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 -mx-1 px-1">
-                  <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-[#13161C]">
-                    <button
-                      type="button"
-                      onClick={() => setCategoryFilter('all')}
-                      className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                        categoryFilter === 'all'
-                          ? 'bg-white dark:bg-[#1F2530] text-slate-900 dark:text-slate-100 shadow-sm'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                      }`}
-                    >
-                      Wszystkie
-                    </button>
-                    {(Object.entries(CATEGORY_LABELS) as [VehicleCategory, string][]).map(
-                      ([key, label]) => (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => setCategoryFilter(key)}
-                          className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                            categoryFilter === key
-                              ? 'bg-white dark:bg-[#1F2530] text-slate-900 dark:text-slate-100 shadow-sm'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      )
-                    )}
-                  </div>
+            {/* Route-Tag Filter Bar + Compact Blueprint Dropdowns */}
+            <section
+              aria-label="Filtrowanie i sortowanie"
+              className="rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] p-4 space-y-3.5"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setCategoryFilter('all')}
+                    className={`rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                      categoryFilter === 'all'
+                        ? 'bg-[#0B5FFF] text-white'
+                        : 'bg-[#F1F5F9] dark:bg-[#142033] text-slate-600 dark:text-slate-300 hover:text-[#0B5FFF] dark:hover:text-[#60A5FA]'
+                    }`}
+                  >
+                    Wszystkie
+                  </button>
+                  {(Object.entries(CATEGORY_LABELS) as [VehicleCategory, string][]).map(
+                    ([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setCategoryFilter(key)}
+                        className={`rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                          categoryFilter === key
+                            ? 'bg-[#0B5FFF] text-white'
+                            : 'bg-[#F1F5F9] dark:bg-[#142033] text-slate-600 dark:text-slate-300 hover:text-[#0B5FFF] dark:hover:text-[#60A5FA]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    )
+                  )}
                 </div>
 
                 <button
                   type="button"
                   onClick={() => setMobileFiltersOpen((v) => !v)}
-                  className="sm:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="sm:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DCE3EC] dark:border-[#1E2B3D] text-xs font-semibold text-slate-700 dark:text-slate-300 shrink-0"
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                   Filtry
@@ -1137,13 +1110,13 @@ export default function App() {
               <div
                 className={`${
                   mobileFiltersOpen ? 'grid' : 'hidden sm:flex'
-                } grid-cols-1 sm:flex-row flex-wrap items-center gap-2.5`}
+                } grid-cols-1 sm:flex-row flex-wrap items-center gap-2 pt-3 border-t border-[#EDF2F7] dark:border-[#162235]`}
               >
                 <select
                   aria-label="Filtruj według marki pojazdu"
                   value={brandFilter}
                   onChange={(e) => setBrandFilter(e.target.value)}
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  className="rounded-xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-[#F8FAFC] dark:bg-[#121D2E] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0B5FFF]"
                 >
                   <option value="all">Pojazd: wszystkie marki</option>
                   {availableBrands.map((b) => (
@@ -1157,7 +1130,7 @@ export default function App() {
                   aria-label="Filtruj według mapy"
                   value={mapFilter}
                   onChange={(e) => setMapFilter(e.target.value)}
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  className="rounded-xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-[#F8FAFC] dark:bg-[#121D2E] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0B5FFF]"
                 >
                   <option value="all">Mapa: wszystkie</option>
                   {availableMaps.map((m) => (
@@ -1171,7 +1144,7 @@ export default function App() {
                   aria-label="Filtruj według symulatora"
                   value={simFilter}
                   onChange={(e) => setSimFilter(e.target.value as 'all' | 'OMSI 2' | 'OpenOMSI')}
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  className="rounded-xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-[#F8FAFC] dark:bg-[#121D2E] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0B5FFF]"
                 >
                   <option value="all">Symulator: oba</option>
                   <option value="OMSI 2">OMSI 2</option>
@@ -1182,7 +1155,7 @@ export default function App() {
                   aria-label="Sortuj zdjęcia"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as 'newest' | 'rating' | 'comments')}
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  className="rounded-xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-[#F8FAFC] dark:bg-[#121D2E] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0B5FFF]"
                 >
                   <option value="newest">Sortuj: najnowsze</option>
                   <option value="rating">Sortuj: najwyżej oceniane</option>
@@ -1193,7 +1166,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={resetFilters}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#0B5FFF] dark:text-[#60A5FA] hover:underline whitespace-nowrap"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                     Wyczyść filtry
@@ -1204,10 +1177,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setOnlyFavorites((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
                       onlyFavorites
-                        ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        ? 'border-[#0B5FFF] bg-[#0B5FFF] text-white'
+                        : 'border-[#DCE3EC] dark:border-[#1E2B3D] bg-[#F8FAFC] dark:bg-[#121D2E] text-slate-700 dark:text-slate-200 hover:border-[#0B5FFF]'
                     }`}
                   >
                     <Bookmark
@@ -1217,15 +1190,15 @@ export default function App() {
                     Zapisane ({favoriteIds.length})
                   </button>
 
-                  <div className="inline-flex items-center p-0.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C]">
+                  <div className="inline-flex items-center overflow-hidden border border-[#DCE3EC] dark:border-[#1E2B3D] rounded-xl bg-[#F8FAFC] dark:bg-[#121D2E]">
                     <button
                       type="button"
                       onClick={() => setViewMode('grid')}
                       aria-label="Widok siatki"
-                      className={`p-1.5 rounded-md transition-colors ${
+                      className={`p-1.5 transition-colors ${
                         viewMode === 'grid'
-                          ? 'bg-slate-200 dark:bg-[#1F2530] text-slate-900 dark:text-slate-100'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'bg-[#0B5FFF] text-white'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
                       }`}
                     >
                       <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1234,33 +1207,33 @@ export default function App() {
                       type="button"
                       onClick={() => setViewMode('list')}
                       aria-label="Widok listy"
-                      className={`p-1.5 rounded-md transition-colors ${
+                      className={`p-1.5 transition-colors ${
                         viewMode === 'list'
-                          ? 'bg-slate-200 dark:bg-[#1F2530] text-slate-900 dark:text-slate-100'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'bg-[#0B5FFF] text-white'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
                       }`}
                     >
                       <List className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>
 
-                  <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
-                    {filteredPhotos.length} wyników
+                  <span className="font-mono text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap pl-1">
+                    {filteredPhotos.length}
                   </span>
                 </div>
               </div>
             </section>
 
-            {/* Gallery Grid */}
+            {/* Gallery Grid / List */}
             {photosLoading ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
                 {[1, 2, 3, 4, 5, 6].map((n) => (
                   <div
                     key={n}
-                    className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C]"
+                    className="overflow-hidden rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522]"
                   >
                     <div className="aspect-[16/10] img-skeleton" />
-                    <div className="p-4 space-y-2">
+                    <div className="p-4 space-y-2.5">
                       <div className="h-4 w-2/3 rounded img-skeleton" />
                       <div className="h-3 w-1/2 rounded img-skeleton" />
                     </div>
@@ -1268,8 +1241,8 @@ export default function App() {
                 ))}
               </div>
             ) : photosError && filteredPhotos.length === 0 ? (
-              <div className="animate-fade-up rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/20 py-14 px-6 text-center space-y-4">
-                <p className="font-display text-xl font-bold text-rose-900 dark:text-rose-200">
+              <div className="animate-fade-up rounded-2xl border border-rose-300 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/20 py-14 px-6 text-center space-y-4">
+                <p className="font-display text-2xl font-bold text-rose-900 dark:text-rose-200">
                   {photosError}
                 </p>
                 <p className="mx-auto max-w-md text-xs sm:text-sm text-rose-700 dark:text-rose-300/90">
@@ -1278,14 +1251,14 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => void loadPhotos()}
-                  className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors"
+                  className="px-4 py-2 rounded-xl bg-[#0B5FFF] hover:bg-[#094AD0] text-white text-xs font-semibold transition-colors"
                 >
                   Odśwież galerię
                 </button>
               </div>
             ) : filteredPhotos.length === 0 ? (
-              <div className="animate-fade-up rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] py-20 px-6 text-center space-y-4">
-                <p className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
+              <div className="animate-fade-up rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] py-20 px-6 text-center space-y-4">
+                <p className="font-display text-2xl font-bold text-[#0F172A] dark:text-[#E8EEF5]">
                   {allPhotos.length === 0
                     ? 'Galeria czeka na pierwszy screen'
                     : 'Brak zdjęć pasujących do filtrów'}
@@ -1300,7 +1273,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => navigate('upload')}
-                      className="px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"
+                      className="px-5 py-2.5 rounded-xl bg-[#0B5FFF] hover:bg-[#094AD0] text-white text-sm font-semibold transition-colors"
                     >
                       Dodaj pierwszy screen
                     </button>
@@ -1308,7 +1281,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={resetFilters}
-                      className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold"
+                      className="px-4 py-2 rounded-xl bg-[#0B5FFF] hover:bg-[#094AD0] text-white text-xs font-semibold"
                     >
                       Pokaż wszystkie zdjęcia
                     </button>
@@ -1316,22 +1289,19 @@ export default function App() {
                 </div>
               </div>
             ) : viewMode === 'list' ? (
-              <section
-                aria-label="Lista zrzutów ekranu"
-                className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] divide-y divide-slate-100 dark:divide-slate-800/80"
-              >
+              <section aria-label="Lista zrzutów ekranu" className="space-y-2.5">
                 {filteredPhotos.map((photo, index) => {
                   const saved = favoriteSet.has(photo.id);
                   return (
                     <div
                       key={photo.id}
-                      style={{ animationDelay: `${Math.min(index * 35, 300)}ms` }}
-                      className="animate-fade-up flex flex-col sm:flex-row sm:items-center gap-4 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+                      style={{ animationDelay: `${Math.min(index * 25, 220)}ms` }}
+                      className="animate-fade-up flex flex-col sm:flex-row sm:items-center gap-4 rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] p-3 hover:border-[#0B5FFF]/50 dark:hover:border-[#3B82F6]/60 hover:shadow-sm transition-all"
                     >
                       <button
                         type="button"
                         onClick={() => navigate('photo', photo.id)}
-                        className="w-full sm:w-32 shrink-0 overflow-hidden rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                        className="w-full sm:w-32 shrink-0 overflow-hidden rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5FFF]"
                       >
                         <FastImage
                           src={photo.thumbUrl || photo.imageUrl}
@@ -1345,21 +1315,23 @@ export default function App() {
                         onClick={() => navigate('photo', photo.id)}
                         className="flex-1 min-w-0 text-left"
                       >
-                        <p className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                          {photo.vehicleModel}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-display text-base font-bold text-[#0F172A] dark:text-[#E8EEF5] truncate leading-tight">
+                            {photo.vehicleModel}
+                          </p>
                           {photo.fleetNumber && (
-                            <span className="ml-2 font-mono text-xs text-amber-700 dark:text-amber-400 tabular-nums">
+                            <span className="inline-flex items-center rounded-md bg-[#EBF2FF] dark:bg-[#0B5FFF]/20 px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#0B5FFF] dark:text-[#60A5FA] tabular-nums">
                               #{photo.fleetNumber}
                             </span>
                           )}
                           {photo.featured && (
-                            <span className="ml-2 inline-flex items-center gap-1 font-sans text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-teal-50 dark:bg-teal-950/60 px-1.5 py-0.5 text-[11px] font-semibold text-teal-700 dark:text-teal-300">
                               <Star className="h-3 w-3 fill-current" aria-hidden="true" />
                               {photo.featuredLabel || 'Zdjęcie tygodnia'}
                             </span>
                           )}
-                        </p>
-                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+                        </div>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 truncate">
                           {photo.registration ? `${photo.registration} · ` : ''}
                           {photo.mapName}
                           {photo.line ? ` · Linia ${photo.line}` : ''} · {photo.operator}
@@ -1367,9 +1339,11 @@ export default function App() {
                       </button>
 
                       <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                        <span className="font-sans">{photo.simulator}</span>
-                        <span className="inline-flex items-center gap-1 text-slate-900 dark:text-slate-100">
-                          <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" aria-hidden="true" />
+                        <span className="font-sans rounded-lg bg-[#F1F5F9] dark:bg-[#142033] px-2 py-1 text-[11px] font-medium">
+                          {photo.simulator}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#0F172A] dark:text-[#E8EEF5]">
+                          <Star className="h-3.5 w-3.5 fill-[#0B5FFF] text-[#0B5FFF] dark:fill-[#60A5FA] dark:text-[#60A5FA]" aria-hidden="true" />
                           {formatAverageRating(photo.ratingSum, photo.ratingCount)}
                         </span>
                         <span className="inline-flex items-center gap-1">
@@ -1380,10 +1354,10 @@ export default function App() {
                           type="button"
                           onClick={() => toggleFavorite(photo.id)}
                           aria-label={saved ? 'Usuń z zapisanych' : 'Zapisz w ulubionych'}
-                          className={`p-1.5 rounded-md transition-colors ${
+                          className={`p-1.5 rounded-lg transition-colors ${
                             saved
-                              ? 'text-amber-600 dark:text-amber-400'
-                              : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                              ? 'text-[#0B5FFF] dark:text-[#60A5FA]'
+                              : 'text-slate-400 hover:text-[#0B5FFF] dark:hover:text-[#60A5FA]'
                           }`}
                         >
                           <Bookmark className={`h-4 w-4 ${saved ? 'fill-current' : ''}`} />
@@ -1396,27 +1370,24 @@ export default function App() {
             ) : (
               <section
                 aria-label="Galeria zrzutów ekranu"
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 auto-rows-fr"
+                className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5"
               >
                 {filteredPhotos.map((photo, index) => {
-                  const isBentoLead = !hasActiveFilters && index === 0 && filteredPhotos.length >= 3;
                   const saved = favoriteSet.has(photo.id);
                   return (
                     <article
                       key={photo.id}
-                      style={{ animationDelay: `${Math.min(index * 60, 420)}ms` }}
-                      className={`animate-fade-up relative group overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] hover:border-amber-500/70 dark:hover:border-amber-500/60 hover:-translate-y-1 hover:shadow-xl transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                        isBentoLead ? 'sm:col-span-2 lg:col-span-2 lg:row-span-2' : ''
-                      }`}
+                      style={{ animationDelay: `${Math.min(index * 40, 300)}ms` }}
+                      className="animate-fade-up relative group flex flex-col overflow-hidden rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] hover:border-[#0B5FFF]/50 dark:hover:border-[#3B82F6]/60 hover:shadow-md transition-all"
                     >
                       <button
                         type="button"
                         onClick={() => toggleFavorite(photo.id)}
                         aria-label={saved ? 'Usuń z zapisanych' : 'Zapisz w ulubionych'}
-                        className={`absolute top-3 right-3 z-10 p-2 rounded-lg backdrop-blur-sm transition-all ${
+                        className={`absolute top-3 right-3 z-10 p-2 rounded-xl backdrop-blur-md transition-all ${
                           saved
-                            ? 'bg-amber-500 text-slate-950'
-                            : 'bg-black/45 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/70'
+                            ? 'bg-[#0B5FFF] text-white'
+                            : 'bg-[#070D17]/55 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-[#0B5FFF]'
                         }`}
                       >
                         <Bookmark className={`h-3.5 w-3.5 ${saved ? 'fill-current' : ''}`} />
@@ -1425,30 +1396,34 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => navigate('photo', photo.id)}
-                        className="flex h-full w-full flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-inset"
+                        className="flex h-full w-full flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0B5FFF]"
                       >
-                        <div className={`overflow-hidden ${isBentoLead ? 'flex-1 min-h-[260px]' : ''}`}>
-                          <div className="h-full w-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.05]">
+                        <div className="overflow-hidden bg-slate-200 dark:bg-slate-900">
+                          <div className="h-full w-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]">
                             <FastImage
-                              src={isBentoLead ? photo.imageUrl : photo.thumbUrl || photo.imageUrl}
+                              src={photo.thumbUrl || photo.imageUrl}
                               alt={`${photo.vehicleModel} #${photo.fleetNumber} — ${photo.mapName}`}
-                              aspectClass={isBentoLead ? 'aspect-[16/10] lg:h-full lg:aspect-auto' : 'aspect-[16/10]'}
+                              aspectClass="aspect-[16/10]"
                               priority={index < 3}
                               fallbackTitle={photo.vehicleModel}
                             />
                           </div>
                         </div>
-                        <div className={`space-y-1.5 ${isBentoLead ? 'p-5' : 'p-4'}`}>
-                          <div className="flex items-baseline justify-between gap-2">
-                            <h2
-                              className={`font-display font-semibold text-slate-900 dark:text-slate-100 truncate transition-colors group-hover:text-amber-700 dark:group-hover:text-amber-400 ${
-                                isBentoLead ? 'text-lg sm:text-xl' : 'text-[15px]'
-                              }`}
-                            >
+
+                        <div className="p-4 flex-1 flex flex-col gap-2">
+                          {photo.featured && (
+                            <p className="inline-flex items-center gap-1 self-start rounded-md bg-teal-50 dark:bg-teal-950/60 px-2 py-0.5 text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                              <Star className="h-3 w-3 fill-current" aria-hidden="true" />
+                              {photo.featuredLabel || 'Zdjęcie tygodnia'}
+                            </p>
+                          )}
+
+                          <div className="flex items-start justify-between gap-2">
+                            <h2 className="font-display text-lg font-bold tracking-tight text-[#0F172A] dark:text-[#E8EEF5] truncate transition-colors group-hover:text-[#0B5FFF] dark:group-hover:text-[#60A5FA] leading-snug">
                               {photo.vehicleModel}
                             </h2>
                             {photo.fleetNumber && (
-                              <span className="font-mono text-xs font-medium text-amber-700 dark:text-amber-400 tabular-nums shrink-0">
+                              <span className="inline-flex items-center rounded-md bg-[#EBF2FF] dark:bg-[#0B5FFF]/20 px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#0B5FFF] dark:text-[#60A5FA] tabular-nums shrink-0 mt-0.5">
                                 #{photo.fleetNumber}
                               </span>
                             )}
@@ -1460,25 +1435,14 @@ export default function App() {
                             {` · ${photo.operator}`}
                           </p>
 
-                          {photo.featured && (
-                            <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
-                              <Star className="h-3 w-3 fill-current" aria-hidden="true" />
-                              {photo.featuredLabel || 'Zdjęcie tygodnia'}
-                            </p>
-                          )}
-
-                          {isBentoLead && photo.description && (
-                            <p className="pt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400 line-clamp-2 max-w-[62ch]">
-                              {photo.description}
-                            </p>
-                          )}
-
-                          <div className="pt-2.5 mt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                            <span>{photo.simulator}</span>
-                            <div className="flex items-center gap-3 font-mono">
-                              <span className="inline-flex items-center gap-1">
+                          <div className="mt-auto pt-3 border-t border-[#EDF2F7] dark:border-[#162235] flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                            <span className="truncate font-medium text-slate-600 dark:text-slate-300">
+                              {photo.authorName}
+                            </span>
+                            <div className="flex items-center gap-3 font-mono shrink-0">
+                              <span className="inline-flex items-center gap-1 font-semibold text-[#0F172A] dark:text-[#E8EEF5]">
                                 <Star
-                                  className="h-3.5 w-3.5 fill-amber-500 text-amber-500 transition-transform group-hover:scale-110"
+                                  className="h-3.5 w-3.5 fill-[#0B5FFF] text-[#0B5FFF] dark:fill-[#60A5FA] dark:text-[#60A5FA]"
                                   aria-hidden="true"
                                 />
                                 {formatAverageRating(photo.ratingSum, photo.ratingCount)}
@@ -1724,14 +1688,14 @@ export default function App() {
         )}
 
         {route.view === 'photo' && !activePhoto && !photosLoading && !directPhotoLoading && (
-          <div className="py-16 text-center space-y-3">
-            <h1 className="font-display text-xl font-semibold text-slate-900 dark:text-slate-100">
+          <div className="rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] py-16 text-center space-y-3">
+            <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-[#E8EEF5]">
               Nie znaleziono zdjęcia
             </h1>
             <button
               type="button"
               onClick={() => navigate('gallery')}
-              className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold"
+              className="px-4 py-2 rounded-xl bg-[#0B5FFF] text-white text-xs font-semibold hover:bg-[#094AD0] transition-colors"
             >
               Wróć do galerii
             </button>
@@ -1739,34 +1703,40 @@ export default function App() {
         )}
       </main>
 
-      {/* Quiet minimal footer */}
-      <footer className="mt-12 border-t border-slate-200 dark:border-slate-800/80">
-        <div className="mx-auto flex flex-col sm:flex-row max-w-7xl items-center justify-between gap-3 px-4 py-6 sm:px-6 lg:px-8 text-xs text-slate-500 dark:text-slate-400">
-          <p>© 2026 OMSItrans · Archiwum polskiej społeczności OMSI 2 i OpenOMSI</p>
-          <div className="flex items-center gap-5">
-            <button type="button" onClick={() => navigate('gallery')} className="hover:text-slate-900 dark:hover:text-slate-100">
+      {/* Clean blueprint footer */}
+      <footer className="mt-12 border-t border-[#DCE3EC] dark:border-[#1E2B3D] bg-white/60 dark:bg-[#0D1522]/60">
+        <div className="mx-auto flex flex-col sm:flex-row max-w-[1380px] items-center justify-between gap-4 px-4 py-6 sm:px-6 lg:px-8 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span className="font-display text-base font-bold tracking-tight text-[#0F172A] dark:text-[#E8EEF5]">
+              OMSItrans
+            </span>
+            <span aria-hidden="true">·</span>
+            <p>© 2026 Archiwum polskiej społeczności OMSI 2 i OpenOMSI</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-5 font-medium">
+            <button type="button" onClick={() => navigate('gallery')} className="hover:text-[#0B5FFF] dark:hover:text-[#60A5FA] transition-colors">
               Galeria
             </button>
-            <button type="button" onClick={() => navigate('vehicles')} className="hover:text-slate-900 dark:hover:text-slate-100">
+            <button type="button" onClick={() => navigate('vehicles')} className="hover:text-[#0B5FFF] dark:hover:text-[#60A5FA] transition-colors">
               Pojazdy
             </button>
-            <button type="button" onClick={() => navigate('maps')} className="hover:text-slate-900 dark:hover:text-slate-100">
+            <button type="button" onClick={() => navigate('maps')} className="hover:text-[#0B5FFF] dark:hover:text-[#60A5FA] transition-colors">
               Mapy
             </button>
-            <button type="button" onClick={() => navigate('collections')} className="hover:text-slate-900 dark:hover:text-slate-100">
+            <button type="button" onClick={() => navigate('collections')} className="hover:text-[#0B5FFF] dark:hover:text-[#60A5FA] transition-colors">
               Kolekcje
             </button>
-            <button type="button" onClick={() => navigate('ranking')} className="hover:text-slate-900 dark:hover:text-slate-100">
+            <button type="button" onClick={() => navigate('ranking')} className="hover:text-[#0B5FFF] dark:hover:text-[#60A5FA] transition-colors">
               Ranking
             </button>
-            <button type="button" onClick={() => navigate('upload')} className="hover:text-slate-900 dark:hover:text-slate-100">
+            <button type="button" onClick={() => navigate('upload')} className="hover:text-[#0B5FFF] dark:hover:text-[#60A5FA] transition-colors">
               Dodaj
             </button>
             {!user && (
               <button
                 type="button"
                 onClick={() => navigate('register')}
-                className="hover:text-slate-900 dark:hover:text-slate-100"
+                className="hover:text-[#0B5FFF] dark:hover:text-[#60A5FA] transition-colors"
               >
                 Rejestracja
               </button>
@@ -1811,10 +1781,10 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className={`animate-toast-in fixed bottom-20 md:bottom-6 right-4 z-50 max-w-sm rounded-xl border px-4 py-3 text-xs font-medium shadow-lg ${
+          className={`animate-toast-in fixed bottom-20 lg:bottom-6 right-4 z-50 max-w-sm rounded-2xl border px-4 py-3 text-xs font-medium shadow-lg ${
             toast.tone === 'error'
               ? 'border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950 text-rose-900 dark:text-rose-100'
-              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1C212B] text-slate-900 dark:text-slate-100'
+              : 'border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] text-[#0F172A] dark:text-[#E8EEF5]'
           }`}
         >
           {toast.msg}

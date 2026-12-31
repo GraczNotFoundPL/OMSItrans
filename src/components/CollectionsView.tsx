@@ -40,15 +40,15 @@ export function CollectionsView({
 
     if (!col) {
       return (
-        <div className="py-16 text-center space-y-4">
+        <div className="rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] py-16 px-6 text-center space-y-4">
           <FolderHeart className="h-9 w-9 mx-auto text-slate-400" aria-hidden="true" />
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
+          <h1 className="font-display text-2xl font-bold text-[#0F172A] dark:text-[#E8EEF5]">
             Nie znaleziono kolekcji tematycznej
           </h1>
           <button
             type="button"
             onClick={onBackToList}
-            className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold"
+            className="px-4 py-2 rounded-xl bg-[#0B5FFF] text-white text-xs font-semibold hover:bg-[#094AD0] transition-colors"
           >
             Wszystkie kolekcje
           </button>
@@ -57,21 +57,22 @@ export function CollectionsView({
     }
 
     return (
-      <div className="space-y-6 pb-10">
+      <div className="space-y-6 pb-12">
         <button
           type="button"
           onClick={onBackToList}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition-colors"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-[#0B5FFF] hover:text-[#0B5FFF] dark:text-slate-300 dark:hover:text-[#60A5FA] transition-colors"
         >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Wszystkie kolekcje tematyczne
         </button>
 
-        <div className="border-b border-slate-200 dark:border-slate-800 pb-5 space-y-1.5">
-          <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
+        <div className="rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] p-6 space-y-2">
+          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B5FFF] dark:text-[#60A5FA] tabular-nums">
+            <FolderHeart className="h-3.5 w-3.5" aria-hidden="true" />
             Kolekcja tematyczna · {items.length} zdjęć
           </p>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0F172A] dark:text-[#E8EEF5] leading-tight">
             {col.title}
           </h1>
           {col.description && (
@@ -82,20 +83,20 @@ export function CollectionsView({
         </div>
 
         {items.length === 0 ? (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] py-14 px-6 text-center text-sm text-slate-500 dark:text-slate-400">
+          <div className="rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] py-16 px-6 text-center text-sm text-slate-500 dark:text-slate-400">
             Administrator nie dodał jeszcze żadnych zdjęć do tej kolekcji.
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
             {items.map((photo) => (
               <button
                 key={photo.id}
                 type="button"
                 onClick={() => onOpenPhoto(photo.id)}
-                className="group text-left overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] hover:border-amber-500/70 hover:-translate-y-0.5 transition-all"
+                className="group overflow-hidden rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] text-left flex flex-col hover:border-[#0B5FFF]/50 dark:hover:border-[#3B82F6]/60 hover:shadow-md transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5FFF]"
               >
-                <div className="overflow-hidden">
-                  <div className="transition-transform duration-500 group-hover:scale-[1.05]">
+                <div className="overflow-hidden bg-slate-200 dark:bg-slate-900">
+                  <div className="transition-transform duration-500 group-hover:scale-[1.04]">
                     <FastImage
                       src={photo.thumbUrl || photo.imageUrl}
                       alt={photo.vehicleModel}
@@ -103,20 +104,24 @@ export function CollectionsView({
                     />
                   </div>
                 </div>
-                <div className="p-4 space-y-1">
-                  <p className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                    {photo.vehicleModel}
-                    {photo.fleetNumber ? (
-                      <span className="ml-1.5 font-mono text-xs text-amber-700 dark:text-amber-400">
-                        #{photo.fleetNumber}
-                      </span>
-                    ) : null}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                    {photo.mapName} · {photo.operator}
-                  </p>
-                  <p className="pt-1 flex items-center gap-1.5 font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                    <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" aria-hidden="true" />
+                <div className="p-4 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <p className="font-display text-lg font-bold text-[#0F172A] dark:text-[#E8EEF5] group-hover:text-[#0B5FFF] dark:group-hover:text-[#60A5FA] transition-colors truncate">
+                        {photo.vehicleModel}
+                      </p>
+                      {photo.fleetNumber && (
+                        <span className="inline-flex items-center rounded-md bg-[#EBF2FF] dark:bg-[#0B5FFF]/20 px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#0B5FFF] dark:text-[#60A5FA] tabular-nums shrink-0">
+                          #{photo.fleetNumber}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+                      {photo.mapName} · {photo.operator}
+                    </p>
+                  </div>
+                  <p className="flex items-center gap-1 font-mono text-xs font-semibold text-[#0F172A] dark:text-[#E8EEF5] tabular-nums shrink-0">
+                    <Star className="h-3.5 w-3.5 fill-[#0B5FFF] text-[#0B5FFF] dark:fill-[#60A5FA] dark:text-[#60A5FA]" aria-hidden="true" />
                     {formatAverageRating(photo.ratingSum, photo.ratingCount)}
                   </p>
                 </div>
@@ -129,29 +134,30 @@ export function CollectionsView({
   }
 
   return (
-    <div className="space-y-6 pb-10">
-      <div className="border-b border-slate-200 dark:border-slate-800 pb-5">
-        <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
+    <div className="space-y-8 pb-12">
+      <div className="rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] p-6 space-y-1.5">
+        <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B5FFF] dark:text-[#60A5FA]">
+          <FolderHeart className="h-3.5 w-3.5" aria-hidden="true" />
           Zestawienia administracji
         </p>
-        <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+        <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0F172A] dark:text-[#E8EEF5] leading-tight">
           Kolekcje tematyczne
         </h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+        <p className="text-sm text-slate-600 dark:text-slate-400 max-w-[62ch]">
           Tematyczne serie zdjęć wybrane i uporządkowane przez zespół OMSItrans.
         </p>
       </div>
 
       {collections.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] py-14 px-6 text-center space-y-2">
+        <div className="rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] py-16 px-6 text-center space-y-2">
           <FolderHeart className="h-8 w-8 mx-auto text-slate-400" aria-hidden="true" />
           <p className="text-sm text-slate-500 dark:text-slate-400">
             Brak opublikowanych kolekcji tematycznych.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {collections.map((col) => {
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+          {collections.map((col, idx) => {
             const items = photosByCollection.get(col.id) || [];
             const cover = col.coverUrl || items[0]?.thumbUrl || items[0]?.imageUrl || '';
             return (
@@ -159,11 +165,12 @@ export function CollectionsView({
                 key={col.id}
                 type="button"
                 onClick={() => onOpenCollection(col.id)}
-                className="group text-left overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161C] hover:border-amber-500/70 hover:-translate-y-0.5 transition-all flex flex-col"
+                style={{ animationDelay: `${Math.min(idx * 45, 300)}ms` }}
+                className="animate-fade-up group overflow-hidden rounded-2xl border border-[#DCE3EC] dark:border-[#1E2B3D] bg-white dark:bg-[#0D1522] text-left flex flex-col hover:border-[#0B5FFF]/50 dark:hover:border-[#3B82F6]/60 hover:shadow-md transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5FFF]"
               >
-                <div className="aspect-[16/10] w-full overflow-hidden bg-slate-100 dark:bg-[#0B0D11]">
+                <div className="aspect-[16/10] w-full overflow-hidden bg-slate-200 dark:bg-slate-900">
                   {cover ? (
-                    <div className="h-full w-full transition-transform duration-500 group-hover:scale-[1.05]">
+                    <div className="h-full w-full transition-transform duration-500 group-hover:scale-[1.04]">
                       <FastImage src={cover} alt={col.title} aspectClass="h-full w-full" />
                     </div>
                   ) : (
@@ -173,17 +180,19 @@ export function CollectionsView({
                   )}
                 </div>
                 <div className="p-4 flex-1 flex flex-col gap-1.5">
-                  <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 group-hover:text-amber-700 dark:group-hover:text-amber-400 transition-colors">
-                    {col.title}
-                  </h2>
+                  <div className="flex items-start justify-between gap-2">
+                    <h2 className="font-display text-xl font-bold text-[#0F172A] dark:text-[#E8EEF5] group-hover:text-[#0B5FFF] dark:group-hover:text-[#60A5FA] transition-colors leading-tight">
+                      {col.title}
+                    </h2>
+                    <span className="inline-flex items-center rounded-md bg-[#EBF2FF] dark:bg-[#0B5FFF]/20 px-2 py-0.5 font-mono text-xs font-bold text-[#0B5FFF] dark:text-[#60A5FA] tabular-nums shrink-0">
+                      {String(items.length).padStart(2, '0')}
+                    </span>
+                  </div>
                   {col.description && (
                     <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
                       {col.description}
                     </p>
                   )}
-                  <p className="mt-auto pt-2 text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-                    {items.length} zdjęć w kolekcji
-                  </p>
                 </div>
               </button>
             );

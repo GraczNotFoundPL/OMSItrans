@@ -3,10 +3,10 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-amber-matrix: #f59e0b;
+  --color-transit: #0b5fff;
 }
 
 @layer base {
@@ -41,7 +41,7 @@
 @keyframes omsiFadeUp {
   from {
     opacity: 0;
-    transform: translateY(16px);
+    transform: translateY(14px);
   }
   to {
     opacity: 1;
@@ -52,7 +52,7 @@
 @keyframes omsiViewEnter {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.992);
+    transform: translateY(8px) scale(0.994);
   }
   to {
     opacity: 1;
@@ -63,7 +63,7 @@
 @keyframes omsiStageIn {
   from {
     opacity: 0;
-    transform: scale(1.04);
+    transform: scale(1.035);
   }
   to {
     opacity: 1;
@@ -76,7 +76,7 @@
     transform: scale(1);
   }
   50% {
-    transform: scale(1.055) translate3d(-0.6%, -0.4%, 0);
+    transform: scale(1.05) translate3d(-0.5%, -0.35%, 0);
   }
   100% {
     transform: scale(1);
@@ -133,27 +133,27 @@
 }
 
 .img-skeleton {
-  background: linear-gradient(90deg, #e7eaef 25%, #f1f3f6 50%, #e7eaef 75%);
+  background: linear-gradient(90deg, #e2e8f0 25%, #edf2f7 50%, #e2e8f0 75%);
   background-size: 200% 100%;
   animation: omsishimmer 1.4s ease-in-out infinite;
 }
 
 html.dark .img-skeleton {
-  background: linear-gradient(90deg, #171b23 25%, #1f2530 50%, #171b23 75%);
+  background: linear-gradient(90deg, #0f1927 25%, #19263a 50%, #0f1927 75%);
   background-size: 200% 100%;
   animation: omsishimmer 1.4s ease-in-out infinite;
 }
 
 .animate-fade-up {
-  animation: omsiFadeUp 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: omsiFadeUp 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-view-enter {
-  animation: omsiViewEnter 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: omsiViewEnter 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-stage-in {
-  animation: omsiStageIn 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: omsiStageIn 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-ken-burns {
